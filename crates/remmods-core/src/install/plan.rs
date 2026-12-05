@@ -1,25 +1,29 @@
-//! Wrappers, candidates and variant groups (spec §5.3 step 7). Pure and independent of the order
-//! of its input.
+//! Wrappers, candidates and variant groups (spec §5.3 step 7; one part per root since 2026-12-05,
+//! PLAN §15). Pure and independent of the order of its input.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::detect_root::is_payload_name;
+use crate::mods::RootKind;
 use crate::safe_fs::names::{fold_key, order_key};
 
 type OrderKey = (String, Vec<u8>);
 /// An input index with the path below the candidate folder.
 type Member = (usize, Vec<String>);
 
-/// One file below the detected root.
+/// One file below its root.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanFile {
+    pub root: RootKind,
     pub path: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlannedCandidate {
-    /// Index in `order_key` order of `inner`.
+    /// Index across the parts: roots in `RootKind` order, then `order_key` order of `inner`.
     pub id: u32,
+    /// The root this candidate installs into.
+    pub root: RootKind,
     pub name: String,
     /// Components (below the root) before the candidate's own files.
     pub inner: Vec<String>,
@@ -39,77 +43,95 @@ pub struct PlannedGroup {
 pub struct CandidatePlan {
     pub candidates: Vec<PlannedCandidate>,
     pub groups: Vec<PlannedGroup>,
-    /// Top-level items outside the chosen candidate folders (not installed).
+    /// Top-level items outside the chosen candidate folders (not installed), root by root.
     pub extra_files: Vec<usize>,
 }
 
+/// Each root's files are planned on their own; folders that ship the same payload names are
+/// alternatives across the whole archive.
 pub fn plan_candidates(files: &[PlanFile], source_stem: &str) -> CandidatePlan {
-    let (depth, wrapper) = wrapper_depth(files);
-    let top_level_payload = files
-        .iter()
-        .any(|file| file.path.len() == depth + 1 && is_payload_name(last(&file.path)));
-    if files.is_empty() {
-        return CandidatePlan::default();
-    }
-    if top_level_payload {
-        let inner = files[0].path[..depth].to_vec();
-        let name = wrapper.unwrap_or_else(|| source_stem.to_owned());
-        let members = (0..files.len())
-            .map(|index| (index, files[index].path[depth..].to_vec()))
+    let mut plan = CandidatePlan::default();
+    for root in RootKind::ALL {
+        let part: Vec<usize> = (0..files.len())
+            .filter(|&index| files[index].root == root)
             .collect();
-        return CandidatePlan {
-            candidates: vec![candidate(0, name, inner, members)],
-            groups: Vec::new(),
-            extra_files: Vec::new(),
-        };
+        if !part.is_empty() {
+            plan_part(files, &part, root, source_stem, &mut plan);
+        }
     }
-    let folders: BTreeSet<OrderKey> = files
+    plan.groups = variant_groups(&mut plan.candidates);
+    plan
+}
+
+/// One root's candidates and extra files, appended to `plan` (ids continue from its length).
+fn plan_part(
+    files: &[PlanFile],
+    part: &[usize],
+    root: RootKind,
+    source_stem: &str,
+    plan: &mut CandidatePlan,
+) {
+    let path = |index: usize| files[index].path.as_slice();
+    let (depth, wrapper) = wrapper_depth(part.iter().map(|&index| path(index)));
+    let first_id = plan.candidates.len();
+    let top_level_payload = part
         .iter()
-        .filter(|file| file.path.len() > depth + 1 && is_payload_name(last(&file.path)))
-        .map(|file| order_key(&file.path[depth]))
+        .any(|&index| path(index).len() == depth + 1 && is_payload_name(last(path(index))));
+    if top_level_payload {
+        let inner = part
+            .first()
+            .map(|&index| path(index)[..depth].to_vec())
+            .unwrap_or_default();
+        let name = wrapper.unwrap_or_else(|| source_stem.to_owned());
+        let members = part
+            .iter()
+            .map(|&index| (index, path(index)[depth..].to_vec()))
+            .collect();
+        plan.candidates
+            .push(candidate(first_id, root, name, inner, members));
+        return;
+    }
+    let folders: BTreeSet<OrderKey> = part
+        .iter()
+        .map(|&index| path(index))
+        .filter(|path| path.len() > depth + 1 && is_payload_name(last(path)))
+        .map(|path| order_key(&path[depth]))
         .collect();
     let mut by_folder: BTreeMap<OrderKey, Vec<Member>> = BTreeMap::new();
     let mut extra_files = Vec::new();
-    for (index, file) in files.iter().enumerate() {
-        let key = file.path.get(depth).map(|part| order_key(part));
-        match key.filter(|key| folders.contains(key) && file.path.len() > depth + 1) {
+    for &index in part {
+        let file = path(index);
+        let key = file.get(depth).map(|component| order_key(component));
+        match key.filter(|key| folders.contains(key) && file.len() > depth + 1) {
             Some(key) => by_folder
                 .entry(key)
                 .or_default()
-                .push((index, file.path[depth + 1..].to_vec())),
+                .push((index, file[depth + 1..].to_vec())),
             None => extra_files.push(index),
         }
     }
-    let mut candidates: Vec<PlannedCandidate> = by_folder
-        .into_values()
-        .enumerate()
-        .map(|(id, members)| {
-            let first = &files[members[0].0].path;
-            let name = first[depth].clone();
-            let inner = first[..=depth].to_vec();
-            candidate(id, name, inner, members)
-        })
-        .collect();
-    let groups = variant_groups(&mut candidates);
-    extra_files.sort_by_key(|&index| path_order(&files[index].path));
-    CandidatePlan {
-        candidates,
-        groups,
-        extra_files,
+    for (position, members) in by_folder.into_values().enumerate() {
+        let first = path(members[0].0);
+        let name = first[depth].clone();
+        let inner = first[..=depth].to_vec();
+        plan.candidates
+            .push(candidate(first_id + position, root, name, inner, members));
     }
+    extra_files.sort_by_key(|&index| path_order(path(index)));
+    plan.extra_files.extend(extra_files);
 }
 
 /// Strips the common first component while every file has at least two more and all agree.
-fn wrapper_depth(files: &[PlanFile]) -> (usize, Option<String>) {
+fn wrapper_depth<'a>(paths: impl Iterator<Item = &'a [String]> + Clone) -> (usize, Option<String>) {
     let mut depth = 0;
     let mut wrapper = None;
     loop {
-        let Some(first) = files.first().and_then(|file| file.path.get(depth)) else {
+        let Some(first) = paths.clone().next().and_then(|path| path.get(depth)) else {
             return (depth, wrapper);
         };
-        let shared = files
-            .iter()
-            .all(|file| file.path.len() >= depth + 2 && file.path[depth] == *first);
+        let shared = paths
+            .clone()
+            .all(|path| path.len() >= depth + 2 && path[depth] == *first);
         if !shared {
             return (depth, wrapper);
         }
@@ -120,6 +142,7 @@ fn wrapper_depth(files: &[PlanFile]) -> (usize, Option<String>) {
 
 fn candidate(
     id: usize,
+    root: RootKind,
     name: String,
     inner: Vec<String>,
     mut files: Vec<(usize, Vec<String>)>,
@@ -127,6 +150,7 @@ fn candidate(
     files.sort_by_key(|(_, path)| path_order(path));
     PlannedCandidate {
         id: u32::try_from(id).unwrap_or(u32::MAX),
+        root,
         name,
         inner,
         files,

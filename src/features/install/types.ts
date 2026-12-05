@@ -99,6 +99,8 @@ export interface CandidateListProps {
 
 export interface CandidateRowProps {
   candidate: InstallCandidate
+  // The candidate's target folder, shown when the archive installs into several.
+  root: RootKind | null
   inVariantGroup: boolean
   chosen: boolean
   replace: boolean
@@ -123,6 +125,8 @@ export interface EncodingSelectProps {
 
 export interface IssueListProps {
   issues: readonly InstallIssue[]
+  // The folders the archive installs into, named by the texts that need them.
+  roots: readonly RootKind[]
 }
 
 export interface CaseClashPickerProps {

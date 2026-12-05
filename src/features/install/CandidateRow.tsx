@@ -1,4 +1,4 @@
-import { Checkbox, Group, Paper, Radio, Stack, Switch, Text, TextInput } from '@mantine/core'
+import { Badge, Checkbox, Group, Paper, Radio, Stack, Switch, Text, TextInput } from '@mantine/core'
 import { useDebouncedCallback } from '@mantine/hooks'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,6 +11,7 @@ const NAME_EDIT_DELAY_MS = 300
 
 export function CandidateRow({
   candidate,
+  root,
   inVariantGroup,
   chosen,
   replace,
@@ -63,6 +64,11 @@ export function CandidateRow({
               sendName(event.currentTarget.value)
             }}
           />
+          {root && (
+            <Badge variant="light" tt="none" mt={8} className={classes.rootBadge}>
+              {t(($) => $.candidates.into, { root: t(($) => $.root.options[root]) })}
+            </Badge>
+          )}
         </Group>
         <Text size="xs" c="var(--qc-text-2)" pl={34}>
           {[

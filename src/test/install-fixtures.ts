@@ -14,6 +14,7 @@ export function makeCandidate(
 ): InstallCandidate {
   return {
     id,
+    root: 'standard',
     name,
     inner: '',
     files: 2,
@@ -54,7 +55,8 @@ export function makeInspection(
     totalBytes: 8192,
     detectedRoot: 'standard',
     rootReason: 'default',
-    root: 'standard',
+    root: overrides.root ?? 'standard',
+    roots: [overrides.root ?? 'standard'],
     candidates,
     groups: [],
     clashes: [],

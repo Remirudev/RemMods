@@ -1,9 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Inspection, InspectRequest } from '../../lib/ipc/types'
+import type { Inspection, InspectRequest, StartRequest } from '../../lib/ipc/types'
 import type { QueuedSource } from '../../shared/types'
-import { makeCandidate, makeInspection, makeIssue } from '../../test/install-fixtures'
+import { makeCandidate, makeInspection, makeIssue, makeOutcome } from '../../test/install-fixtures'
 import { installIpcMock } from '../../test/ipc-mock'
 import { renderWithProviders } from '../../test/render'
 import { InstallModal } from './InstallModal'
@@ -24,6 +24,7 @@ function renderPreview(answer: Answer) {
   const ipc = installIpcMock(undefined, {
     handlers: {
       install_inspect: (payload) => answer((payload as { request: InspectRequest }).request),
+      install_start: () => makeOutcome(['STG']),
     },
   })
   renderWithProviders(
@@ -194,6 +195,83 @@ describe('InstallPreview', () => {
     expect(installButton()).toBeDisabled()
     expect(
       screen.getByText('Turn on automatic renaming, or rename the mods yourself.'),
+    ).toBeVisible()
+  })
+  it('shows each part with its folder and no root picker when the archive names several', async () => {
+    const user = userEvent.setup()
+    const ipc = renderPreview(() =>
+      makeInspection(
+        [
+          makeCandidate(0, 'STG', { files: 3, payload: 3 }),
+          makeCandidate(1, 'SM5_THE_MOON_Ver2', { root: 'legacy', files: 1 }),
+        ],
+        {
+          rootReason: 'pathSegment',
+          roots: ['standard', 'legacy'],
+          issues: [
+            makeIssue('outsideRoot', 'info', { count: 5, path: 'SM5_THE_MOON/Preview.png' }),
+          ],
+        },
+      ),
+    )
+    const roots = await screen.findByTestId('install-roots')
+    expect(within(roots).getByText('Mods and ~mods')).toBeVisible()
+    expect(within(roots).getByText(/each part goes into its own folder/)).toBeVisible()
+    expect(screen.queryByRole('combobox', { name: 'Install into' })).not.toBeInTheDocument()
+    const rows = screen.getAllByTestId('candidate')
+    expect(within(rows[0] as HTMLElement).getByText('into Mods')).toBeVisible()
+    expect(within(rows[1] as HTMLElement).getByText('into ~mods')).toBeVisible()
+    expect(screen.getByText('Files outside the mod folders are skipped: 5')).toBeVisible()
+    await user.click(installButton())
+    await waitFor(() => expect(ipc.callsOf('install_start')).toHaveLength(1))
+    const [request] = ipc
+      .callsOf('install_start')
+      .map((call) => (call.payload as { request: StartRequest }).request)
+    expect(request?.picks).toEqual([
+      { id: 0, replace: false },
+      { id: 1, replace: false },
+    ])
+  })
+
+  it('shows no folder per part for an archive with one root', async () => {
+    renderPreview(() => makeInspection([makeCandidate(0, 'Cool'), makeCandidate(1, 'Other')]))
+    expect(await screen.findByRole('combobox', { name: 'Install into' })).toBeVisible()
+    expect(screen.queryByTestId('install-roots')).not.toBeInTheDocument()
+    expect(screen.queryByText('into Mods')).not.toBeInTheDocument()
+  })
+
+  it('names the folders found when paks lie both inside and outside them', async () => {
+    renderPreview(() =>
+      makeInspection([makeCandidate(0, 'A')], {
+        blocked: true,
+        rootReason: 'pathSegment',
+        roots: ['standard', 'legacy'],
+        issues: [makeIssue('mixedRoots', 'block', { path: 'Extra/b.pak' })],
+      }),
+    )
+    const list = await screen.findByTestId('install-issues')
+    expect(
+      within(list).getByText(
+        /Some pak files are in Mods and ~mods, others in no mod folder.*install each folder on its own/,
+      ),
+    ).toBeVisible()
+    expect(within(list).getByText('Extra/b.pak')).toBeVisible()
+    expect(installButton()).toBeDisabled()
+  })
+
+  it('names the folder in the archive, not the chosen one, when paks lie outside it', async () => {
+    renderPreview(() =>
+      makeInspection([makeCandidate(0, 'A', { root: 'logic' })], {
+        blocked: true,
+        detectedRoot: 'standard',
+        rootReason: 'chosen',
+        root: 'logic',
+        issues: [makeIssue('mixedRoots', 'block', { path: 'Extra/b.pak' })],
+      }),
+    )
+    const list = await screen.findByTestId('install-issues')
+    expect(
+      within(list).getByText(/Some pak files are in Mods, others in no mod folder/),
     ).toBeVisible()
   })
 })

@@ -1,21 +1,23 @@
-//! `install_start` (spec §5.4): validate, guard A (targets, space, root, staging), extraction
+//! `install_start` (spec §5.4): validate, guard A (targets, space, roots, staging), extraction
 //! without the lock, guard B (re-checks, one commit batch, meta, Trash); any error or cancel
-//! before the commit discards the staging folders under a fresh guard on the job's scope.
+//! before the commit discards the staging folders under a fresh guard on the job's scope. The
+//! picks may go to several roots (one part per root, PLAN §15): each stages inside its own root,
+//! and one batch commits them all.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::api::{check_fingerprint, open_source};
 use super::commit::{PickOps, pick_ops, trash_aside};
 use super::error::{InstallBlock, InstallError, blocked};
-use super::existing::{find_existing, root_folder};
+use super::existing::find_existing;
 use super::inspect::{available_space, needs_space};
-use super::job::{Job, Pick, check_targets, validate};
+use super::job::{Job, Pick, PickRoots, check_targets, validate};
 use super::model::{InstallOutcome, InstallPhase, InstallProgress, InstalledMod, StartRequest};
 use super::service::{InstallHooks, JobSlot, StoredInspection};
 use super::stage::{InstallTarget, build_plan, run_extract};
 use crate::archive::{ArchiveError, ExtractPlan, Limits};
-use crate::mods::{ModRow, RootKind, ScanContent};
+use crate::mods::{ModRow, ScanContent};
 use crate::safe_fs::{RetryMode, WriteGuard};
 use crate::{Core, CoreError};
 
@@ -53,7 +55,7 @@ impl Core {
             bytes: plan.files.iter().map(|file| file.size).sum(),
             files: u32::try_from(plan.files.len()).unwrap_or(u32::MAX),
         };
-        let mut job = self.prepare_job(&stored, &picks, &hooks, totals.bytes)?;
+        let mut job = self.prepare_job(&picks, &hooks, totals.bytes)?;
         report(progress, InstallPhase::Preparing, totals, 0, 0);
         let staged = self.stage(&stored, &job, &slot, &hooks, progress, (&plan, inert));
         let result = staged.and_then(|inert| {
@@ -79,10 +81,10 @@ impl Core {
         }
     }
 
-    /// Guard A: fresh scan, target re-check, space, the root folder, one staging folder per pick.
+    /// Guard A: fresh scan, target re-check, space in every root, the root folders (all created
+    /// before the first staging folder), then one staging folder per pick inside its own root.
     fn prepare_job(
         &self,
-        stored: &StoredInspection,
         picks: &[Pick<'_>],
         hooks: &InstallHooks,
         bytes: u64,
@@ -91,25 +93,40 @@ impl Core {
         let mut guard = self.ops.write(self.manage_scope(&input)?)?;
         self.check_marker(&input)?;
         let fresh = self.mods.refresh(&input)?;
-        let kind = stored.inspection.root;
-        let root = root_folder(&fresh.snapshot.content, &input, kind);
-        check_targets(&fresh.snapshot.content, kind, root.as_deref(), picks)?;
-        let space_at = root.clone().unwrap_or_else(|| input.paks.clone());
-        let available = hooks.available_space.or_else(|| available_space(&space_at));
+        let roots = PickRoots::resolve(&fresh.snapshot.content, &input, picks);
+        check_targets(&fresh.snapshot.content, &roots, picks)?;
         let needed = needs_space(bytes);
-        if let Some(available) = available
-            && available < needed
-        {
-            return Err(InstallError::NoSpace { needed, available }.into());
+        for (_, root) in roots.entries() {
+            let space_at = root.as_deref().unwrap_or(&input.paks);
+            let available = hooks.available_space.or_else(|| available_space(space_at));
+            if let Some(available) = available
+                && available < needed
+            {
+                return Err(InstallError::NoSpace { needed, available }.into());
+            }
         }
-        let root = match root {
-            Some(root) => root,
-            None => guard.create_mod_root(kind.folder())?,
-        };
+        let mut folders = Vec::with_capacity(roots.entries().len());
+        for (kind, root) in roots.entries() {
+            let folder = match root {
+                Some(root) => root.clone(),
+                None => guard.create_mod_root(kind.folder())?,
+            };
+            folders.push((*kind, folder));
+        }
+        let pick_roots = picks
+            .iter()
+            .map(|pick| {
+                folders
+                    .iter()
+                    .find(|(kind, _)| *kind == pick.root())
+                    .map(|(_, folder)| folder.clone())
+                    .ok_or_else(|| blocked(InstallBlock::TargetChanged))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let mut staging = Vec::with_capacity(picks.len());
-        for _ in picks {
+        for root in &pick_roots {
             let suffix = uuid::Uuid::new_v4().simple().to_string();
-            match guard.create_staging(&root, &suffix) {
+            match guard.create_staging(root, &suffix) {
                 Ok(dir) => staging.push(dir),
                 Err(error) => {
                     for dir in staging {
@@ -124,7 +141,7 @@ impl Core {
         Ok(Job {
             scope: guard.scope().clone(),
             paks: input.paks,
-            root,
+            roots: pick_roots,
             staging,
         })
     }
@@ -182,18 +199,23 @@ impl Core {
         self.check_marker(&input)?;
         let fresh = self.mods.refresh(&input)?;
         let content = &fresh.snapshot.content;
-        let kind = stored.inspection.root;
-        let root = root_folder(content, &input, kind);
-        if root.as_deref() != Some(job.root.as_path()) {
+        let roots = PickRoots::resolve(content, &input, picks);
+        let moved = picks
+            .iter()
+            .zip(&job.roots)
+            .any(|(pick, root)| roots.get(pick.root()) != Some(root.as_path()));
+        if moved {
             return Err(blocked(InstallBlock::TargetChanged).into());
         }
-        check_targets(content, kind, Some(&job.root), picks)?;
+        check_targets(content, &roots, picks)?;
         let mut ops = Vec::new();
         let mut asides = Vec::new();
-        for ((pick, staging), inert) in picks.iter().zip(&job.staging).zip(inert) {
+        for (((pick, staging), inert), root) in
+            picks.iter().zip(&job.staging).zip(inert).zip(&job.roots)
+        {
             guard.record_inert(staging, inert)?;
-            let old = existing_row(content, kind, pick);
-            let target = job.root.join(pick.final_name());
+            let old = existing_row(content, pick);
+            let target = root.join(pick.final_name());
             let PickOps {
                 ops: pick_ops,
                 aside,
@@ -207,11 +229,7 @@ impl Core {
                 log::warn!("dropping a staging entry after the commit failed: {error}");
             }
         }
-        let root_name = job.root.file_name().map_or_else(
-            || kind.folder().to_owned(),
-            |name| name.to_string_lossy().into_owned(),
-        );
-        let installed = self.after_commit(&guard, stored, picks, &asides, &root_name);
+        let installed = self.after_commit(&guard, stored, picks, &asides, &job.roots);
         let refreshed = self.final_refresh(&input)?;
         let installed = installed
             .into_iter()
@@ -240,13 +258,12 @@ impl Core {
         stored: &StoredInspection,
         picks: &[Pick<'_>],
         asides: &[Option<(PathBuf, String)>],
-        root_name: &str,
+        roots: &[PathBuf],
     ) -> Vec<InstalledMod> {
-        let kind = stored.inspection.root;
         let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         let keys: Vec<String> = picks
             .iter()
-            .map(|pick| format!("{}:{}", kind.key_prefix(), pick.final_name()))
+            .map(|pick| format!("{}:{}", pick.root().key_prefix(), pick.final_name()))
             .collect();
         let source = stored.inspection.source_name.clone();
         let meta = self.mods.meta().update(guard, |meta| {
@@ -269,10 +286,11 @@ impl Core {
             .iter()
             .zip(keys)
             .zip(asides)
-            .map(|((pick, key), aside)| InstalledMod {
+            .zip(roots)
+            .map(|(((pick, key), aside), root)| InstalledMod {
                 key,
                 mod_ref: None,
-                rel: format!("{root_name}/{}", pick.final_name()),
+                rel: format!("{}/{}", folder_name(root, pick), pick.final_name()),
                 files: pick.candidate.files,
                 replaced: aside
                     .as_ref()
@@ -300,12 +318,16 @@ impl Core {
     }
 }
 
-fn existing_row<'a>(
-    content: &'a ScanContent,
-    kind: RootKind,
-    pick: &Pick<'_>,
-) -> Option<&'a ModRow> {
-    let (existing, _) = find_existing(content, kind, pick.final_name());
+/// The root folder's on-disk name, or the name it was created with.
+fn folder_name(root: &Path, pick: &Pick<'_>) -> String {
+    root.file_name().map_or_else(
+        || pick.root().folder().to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+fn existing_row<'a>(content: &'a ScanContent, pick: &Pick<'_>) -> Option<&'a ModRow> {
+    let (existing, _) = find_existing(content, pick.root(), pick.final_name());
     let existing = existing?;
     content
         .rows

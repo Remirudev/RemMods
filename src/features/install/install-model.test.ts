@@ -3,6 +3,8 @@ import { makeCandidate, makeInspection, makeIssue } from '../../test/install-fix
 import {
   buildStartRequest,
   carryChoices,
+  foundRoots,
+  hasSeveralRoots,
   initialChoices,
   keepClashPath,
   pickVariant,
@@ -179,5 +181,26 @@ describe('carryChoices and withName', () => {
     expect(one.names).toEqual([{ id: 2, name: 'New' }])
     expect(withName(one, 2, 'Newer').names).toEqual([{ id: 2, name: 'Newer' }])
     expect(withName(one, 2, '').names).toEqual([])
+  })
+})
+
+describe('hasSeveralRoots', () => {
+  it('is true only when the archive names more than one mod folder', () => {
+    expect(hasSeveralRoots(makeInspection([makeCandidate(0, 'Cool')]))).toBe(false)
+    const parts = makeInspection(
+      [makeCandidate(0, 'STG'), makeCandidate(1, 'Music', { root: 'legacy' })],
+      { roots: ['standard', 'legacy'] },
+    )
+    expect(hasSeveralRoots(parts)).toBe(true)
+    expect(foundRoots(parts)).toEqual(['standard', 'legacy'])
+  })
+
+  it('names the folder the archive names for a single-root source moved elsewhere', () => {
+    const moved = makeInspection([makeCandidate(0, 'Cool', { root: 'logic' })], {
+      detectedRoot: 'legacy',
+      rootReason: 'chosen',
+      root: 'logic',
+    })
+    expect(foundRoots(moved)).toEqual(['legacy'])
   })
 })

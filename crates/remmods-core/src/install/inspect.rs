@@ -38,6 +38,7 @@ pub(crate) struct InspectInput<'a> {
 
 pub(crate) fn inspect(input: &InspectInput<'_>) -> StoredInspection {
     let mut issues = Issues::default();
+    let root = input.options.root.unwrap_or(RootKind::Standard);
     let mut inspection = Inspection {
         id: format!("insp-{}", uuid::Uuid::new_v4().simple()),
         source_name: input.source_name.clone(),
@@ -60,7 +61,8 @@ pub(crate) fn inspect(input: &InspectInput<'_>) -> StoredInspection {
             .sum(),
         detected_root: RootKind::Standard,
         root_reason: RootReason::Default,
-        root: input.options.root.unwrap_or(RootKind::Standard),
+        root,
+        roots: vec![root],
         candidates: Vec::new(),
         groups: Vec::new(),
         clashes: Vec::new(),
@@ -100,13 +102,20 @@ fn plan_files(
     check_file_folder_overlap(&files.items, issues);
     let detection = detect_root(&paths);
     for code in &detection.blocks {
-        issues.block(*code, "");
+        let path = match code {
+            IssueCode::MixedRoots => detection
+                .unrooted
+                .and_then(|index| files.items.get(index))
+                .map_or("", |item| item.display.as_str()),
+            _ => "",
+        };
+        issues.block(*code, path);
     }
     let outside: Vec<&FileItem> = files
         .items
         .iter()
-        .zip(&detection.stripped)
-        .filter(|(_, stripped)| stripped.is_none())
+        .zip(&detection.placed)
+        .filter(|(_, placed)| placed.is_none())
         .map(|(item, _)| item)
         .collect();
     if let Some(first) = outside.first() {
@@ -121,14 +130,29 @@ fn plan_files(
     inspection.detected_root = detection.kind;
     inspection.root_reason = detection.reason;
     inspection.root = detection.kind;
-    if let Some(chosen) = input.options.root {
+    // A chosen root moves a single-root archive; several roots stay where the archive puts them.
+    let several = detection.roots.len() > 1;
+    if let Some(chosen) = input.options.root
+        && !several
+    {
         inspection.root = chosen;
         inspection.root_reason = RootReason::Chosen;
     }
+    inspection.roots = if several {
+        detection.roots.clone()
+    } else {
+        vec![inspection.root]
+    };
     let mut items = Vec::new();
     let mut source_paths = Vec::new();
-    for (item, stripped) in files.items.iter().zip(detection.stripped) {
-        if let Some(path) = stripped {
+    let mut plan_input = Vec::new();
+    for (item, placed) in files.items.iter().zip(detection.placed) {
+        if let Some((kind, path)) = placed {
+            let root = if several { kind } else { inspection.root };
+            plan_input.push(PlanFile {
+                root,
+                path: path.clone(),
+            });
             source_paths.push(item.path.clone());
             items.push(FileItem {
                 path,
@@ -136,12 +160,6 @@ fn plan_files(
             });
         }
     }
-    let plan_input: Vec<PlanFile> = items
-        .iter()
-        .map(|item| PlanFile {
-            path: item.path.clone(),
-        })
-        .collect();
     let plan = plan_candidates(&plan_input, &input.source_stem);
     if let Some(&first) = plan.extra_files.first() {
         let n = count(plan.extra_files.len());
@@ -152,19 +170,25 @@ fn plan_files(
             n,
         );
     }
-    let root_path = root_path(input.content, input.scan_input, inspection.root);
-    let root_name = root_path
-        .as_ref()
-        .and_then(|path| path.file_name())
-        .map_or_else(
-            || inspection.root.folder().to_owned(),
-            |name| name.to_string_lossy().into_owned(),
-        );
+    let root_paths: Vec<(RootKind, Option<PathBuf>)> = inspection
+        .roots
+        .iter()
+        .map(|&kind| (kind, root_path(input.content, input.scan_input, kind)))
+        .collect();
+    let root_names: Vec<(RootKind, String)> = root_paths
+        .iter()
+        .map(|(kind, path)| {
+            let name = path.as_ref().and_then(|path| path.file_name()).map_or_else(
+                || kind.folder().to_owned(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            (*kind, name)
+        })
+        .collect();
     let candidate_input = CandidateInput {
         items: &items,
         source_paths: &source_paths,
-        root: inspection.root,
-        root_name: &root_name,
+        root_names: &root_names,
         game_view_len: input.scan_input.game_view_len,
         names: &input.options.names,
         content: input.content,
@@ -178,10 +202,14 @@ fn plan_files(
             candidates: group.candidates.clone(),
         })
         .collect();
-    let space_at = root_path.unwrap_or_else(|| input.scan_input.paks.clone());
-    inspection.available_bytes = input
-        .available_override
-        .or_else(|| available_space(&space_at));
+    inspection.available_bytes = input.available_override.or_else(|| {
+        root_paths
+            .iter()
+            .filter_map(|(_, path)| {
+                available_space(path.as_deref().unwrap_or(&input.scan_input.paks))
+            })
+            .min()
+    });
     check_space(&candidates, inspection.available_bytes, issues);
     inspection.candidates = candidates;
     stored.candidates = stored_candidates;

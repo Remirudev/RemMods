@@ -3,6 +3,7 @@ import type {
   InspectRequest,
   InstallCandidate,
   InstallSourceRef,
+  RootKind,
   StartRequest,
 } from '../../lib/ipc/types'
 import type { QueuedSource } from '../../shared/types'
@@ -162,6 +163,16 @@ export function toInspectRequest(source: QueuedSource, options: InspectOptions):
 export function withName(options: InspectOptions, id: number, name: string): InspectOptions {
   const rest = options.names.filter((entry) => entry.id !== id)
   return { ...options, names: name === '' ? rest : [...rest, { id, name }] }
+}
+
+// The archive names more than one mod folder: each part goes where the archive puts it.
+export function hasSeveralRoots(inspection: Inspection): boolean {
+  return inspection.roots.length > 1
+}
+
+// The folders the archive itself names, whatever "Install into" says for a single-root source.
+export function foundRoots(inspection: Inspection): RootKind[] {
+  return hasSeveralRoots(inspection) ? [...inspection.roots] : [inspection.detectedRoot]
 }
 
 export function showsEncoding(inspection: Inspection): boolean {

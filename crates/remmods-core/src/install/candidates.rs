@@ -25,12 +25,20 @@ pub(crate) struct CandidateInput<'a> {
     pub(crate) items: &'a [FileItem],
     /// The same files' paths inside the source (before the root was stripped).
     pub(crate) source_paths: &'a [Vec<String>],
-    pub(crate) root: RootKind,
-    /// The root folder as spelled on disk (or the name it will be created with).
-    pub(crate) root_name: &'a str,
+    /// Each root folder as spelled on disk (or the name it will be created with).
+    pub(crate) root_names: &'a [(RootKind, String)],
     pub(crate) game_view_len: usize,
     pub(crate) names: &'a [NameOverride],
     pub(crate) content: &'a ScanContent,
+}
+
+impl CandidateInput<'_> {
+    fn root_name(&self, root: RootKind) -> &str {
+        self.root_names
+            .iter()
+            .find(|(kind, _)| *kind == root)
+            .map_or(root.folder(), |(_, name)| name.as_str())
+    }
 }
 
 pub(crate) fn build_candidates(
@@ -74,9 +82,9 @@ fn build_one(
     }
     check_both_states(&kept, issues);
     let dests = fixed_dests(&kept, issues);
-    let (name_issue, fixed_name) = candidate_name(&name, input.root, issues);
+    let (name_issue, fixed_name) = candidate_name(&name, planned.root, issues);
     let final_name = fixed_name.clone().unwrap_or_else(|| name.clone());
-    let (existing, also_in) = find_existing(input.content, input.root, &final_name);
+    let (existing, also_in) = find_existing(input.content, planned.root, &final_name);
     if let Some(existing) = &existing {
         if existing.ambiguous {
             issues.block(IssueCode::Ambiguous, &existing.rel);
@@ -98,7 +106,7 @@ fn build_one(
             mtime: item.mtime,
         })
         .collect();
-    let too_long = is_path_too_long(input, &final_name, &files);
+    let too_long = is_path_too_long(input, planned.root, &final_name, &files);
     if too_long {
         issues.warn(IssueCode::PathTooLong, &final_name);
     }
@@ -108,6 +116,7 @@ fn build_one(
         .unwrap_or_default();
     let candidate = Candidate {
         id: planned.id,
+        root: planned.root,
         name,
         inner,
         files: count(files.len()),
@@ -278,13 +287,14 @@ fn candidate_name(
     (issue, fixed)
 }
 
-/// Two candidates whose final names are fold-equal while one of them was fixed.
+/// Two candidates of one root whose final names are fold-equal while one of them was fixed.
 fn check_candidate_collisions(candidates: &[Candidate], issues: &mut Issues) {
     for (position, candidate) in candidates.iter().enumerate() {
         let final_name = candidate.fixed_name.as_ref().unwrap_or(&candidate.name);
         let clash = candidates[..position].iter().any(|other| {
             let other_name = other.fixed_name.as_ref().unwrap_or(&other.name);
-            (candidate.fixed_name.is_some() || other.fixed_name.is_some())
+            other.root == candidate.root
+                && (candidate.fixed_name.is_some() || other.fixed_name.is_some())
                 && fold_key(other_name) == fold_key(final_name)
         });
         if clash {
@@ -294,9 +304,14 @@ fn check_candidate_collisions(candidates: &[Candidate], issues: &mut Issues) {
 }
 
 /// W1: the longest final path as the game sees it (P1 game-view limit).
-fn is_path_too_long(input: &CandidateInput<'_>, name: &str, files: &[StoredFile]) -> bool {
-    let base = input.game_view_len + 1 + utf16_len(input.root_name) + 1 + utf16_len(name);
-    let logic_extra = if input.root == RootKind::Logic {
+fn is_path_too_long(
+    input: &CandidateInput<'_>,
+    root: RootKind,
+    name: &str,
+    files: &[StoredFile],
+) -> bool {
+    let base = input.game_view_len + 1 + utf16_len(input.root_name(root)) + 1 + utf16_len(name);
+    let logic_extra = if root == RootKind::Logic {
         DISABLED_PREFIX.len()
     } else {
         0

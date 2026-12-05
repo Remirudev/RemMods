@@ -625,3 +625,21 @@ window, stop and ask before choosing anything.
     the game wrote itself (`global1.sav`, replays). Switch back to the set you want to keep. The "Runs"
     table gets a Skin sets line.
     Result:
+
+## Archives for several mod folders steps
+
+Same backup rule as above: this installs mods. Uses `SM5_THE_MOON_Ver2.zip` (stage in `Mods`, music
+in `~mods`). If THE MOON is already in by hand, Claude moves those files out first.
+
+1. Game closed. Drop the zip on RemMods. The preview has no "Install into" picker and shows two
+   rows: "into Mods" `STG` (3 files) and "into ~mods" `SM5_THE_MOON_Ver2` (1 file); the notes say 5
+   files outside the mod folders are skipped. Rename `STG` to `SM5_THE_MOON` and install.
+   Result:
+2. `Mods/SM5_THE_MOON/` holds `SM5_CBP_P.pak`, `.ucas` and `.utoc`, `~mods/SM5_THE_MOON_Ver2/` holds
+   `The_Moon_Ost_P.pak`, all live, and the list shows two rows. The two videos go in by hand as the
+   mod's guide says (Claude backs up the game's own two files first).
+   Result:
+3. Launch from RemMods: Colosseum is the Moon stage, and the jukebox track the mod replaces (King Jr.
+   Console) plays the new music. Quit, switch both rows off, launch again: stage and track are the
+   game's own (the videos stay until put back by hand). Quit.
+   Result:

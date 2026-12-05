@@ -41,6 +41,7 @@ fn archive_err(error: ArchiveError) -> AppError {
 fn core_candidate() -> core::Candidate {
     core::Candidate {
         id: 3,
+        root: core_mods::RootKind::Legacy,
         name: "CON".into(),
         inner: "Pack/CON".into(),
         files: 4,
@@ -76,6 +77,7 @@ fn core_inspection() -> core::Inspection {
         detected_root: core_mods::RootKind::Legacy,
         root_reason: core::RootReason::PathSegment,
         root: core_mods::RootKind::Standard,
+        roots: vec![core_mods::RootKind::Standard, core_mods::RootKind::Legacy],
         candidates: vec![core_candidate()],
         groups: vec![core::VariantGroup {
             id: 1,
@@ -107,6 +109,7 @@ fn i1_inspection_serializes_camel_case() {
     assert_eq!(value["detectedRoot"], "legacy");
     assert_eq!(value["rootReason"], "pathSegment");
     assert_eq!(value["root"], "standard");
+    assert_eq!(value["roots"], json!(["standard", "legacy"]));
     assert_eq!(value["availableBytes"], 1_099_511_627_776.0);
     assert_eq!(value["groups"], json!([{ "id": 1, "candidates": [3, 4] }]));
     assert_eq!(
@@ -120,7 +123,7 @@ fn i1_inspection_serializes_camel_case() {
     assert_eq!(
         value["candidates"][0],
         json!({
-            "id": 3, "name": "CON", "inner": "Pack/CON", "files": 4, "payload": 2,
+            "id": 3, "root": "legacy", "name": "CON", "inner": "Pack/CON", "files": 4, "payload": 2,
             "shippedOff": 1, "bytes": 5_000_000_000.0, "group": 1, "selected": true,
             "nameIssue": "reserved_device_name", "fixedName": "CON_",
             "existing": {
