@@ -146,12 +146,13 @@ pub struct ExistingMatch {
     pub ambiguous: bool,
 }
 
-/// One folder the source would install. `nameIssue` is the name-rule code (e.g.
+/// One folder the source would install, into `root`. `nameIssue` is the name-rule code (e.g.
 /// `reserved_device_name`).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct InstallCandidate {
     pub id: u32,
+    pub root: RootKind,
     pub name: String,
     pub inner: String,
     pub files: u32,
@@ -213,6 +214,8 @@ pub struct Inspection {
     pub detected_root: RootKind,
     pub root_reason: RootReason,
     pub root: RootKind,
+    /// Every root the candidates install into; more than one when the archive names several.
+    pub roots: Vec<RootKind>,
     pub candidates: Vec<InstallCandidate>,
     pub groups: Vec<VariantGroup>,
     pub clashes: Vec<CaseClash>,

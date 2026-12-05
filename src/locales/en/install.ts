@@ -77,6 +77,7 @@ export const install = {
       default: 'The usual folder for pak mods.',
       chosen: 'You chose this folder.',
     },
+    several: 'The archive names a folder for each part, and each part goes into its own folder.',
   },
   encoding: {
     label: 'File name encoding',
@@ -96,6 +97,7 @@ export const install = {
     variantHint: 'These are alternatives. Pick one.',
     nameLabel: 'Folder name of {{name}}',
     from: 'From {{inner}}',
+    into: 'into {{root}}',
     payload_one: '{{count}} pak file',
     payload_other: '{{count}} pak files',
     shippedOff: 'Ships switched off: {{count}}. They stay off.',
@@ -139,8 +141,9 @@ export const install = {
     shipsBothStates: 'A pak ships both on and off. The archive needs fixing first.',
     scriptMod: 'This is a script mod (UE4SS). RemMods does not install those yet.',
     noPayload: 'No pak files found.',
-    mixedRoots: 'The archive mixes Mods, ~mods and LogicMods folders.',
-    outsideRoot: 'Files outside the mod folder are skipped: {{count}}',
+    mixedRoots:
+      'Some pak files are in {{roots}}, others in no mod folder, so RemMods can’t tell where those go. Extract the archive and install each folder on its own. First one outside:',
+    outsideRoot: 'Files outside the mod folders are skipped: {{count}}',
     extraFiles: 'Other files next to the mods are not installed: {{count}}',
     pathTooLong: 'Paths that may be too long for the game: {{count}}',
     alsoInRoot: 'A mod with this name also exists in another folder: {{count}}',

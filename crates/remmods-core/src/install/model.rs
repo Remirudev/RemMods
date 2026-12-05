@@ -116,6 +116,8 @@ pub struct ExistingMatch {
 pub struct Candidate {
     /// Stable for the same source + encoding + root.
     pub id: u32,
+    /// The root this candidate installs into (one part per root, PLAN §15).
+    pub root: RootKind,
     /// Proposed (or overridden) folder name.
     pub name: String,
     /// `/`-joined path inside the source, "" = top level.
@@ -159,7 +161,11 @@ pub struct Inspection {
     pub total_bytes: u64,
     pub detected_root: RootKind,
     pub root_reason: RootReason,
+    /// The first of `roots`.
     pub root: RootKind,
+    /// Every root the candidates install into, in `RootKind` order; more than one only when the
+    /// archive names several (no chosen root then).
+    pub roots: Vec<RootKind>,
     pub candidates: Vec<Candidate>,
     pub groups: Vec<VariantGroup>,
     pub clashes: Vec<CaseClash>,

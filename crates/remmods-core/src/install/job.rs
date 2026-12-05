@@ -5,10 +5,10 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::error::{InstallBlock, InstallError, blocked};
-use super::existing::{find_existing, foreign_entries};
+use super::existing::{find_existing, foreign_entries, root_folder};
 use super::model::{Candidate, IssueCode, IssueSeverity, StartRequest};
 use super::service::{StoredCandidate, StoredInspection};
-use crate::mods::{RootKind, ScanContent};
+use crate::mods::{RootKind, ScanContent, ScanInput};
 use crate::safe_fs::names::fold_key;
 use crate::safe_fs::{Scope, StagingDir};
 
@@ -25,14 +25,48 @@ impl Pick<'_> {
             .as_deref()
             .unwrap_or(&self.candidate.name)
     }
+
+    pub(crate) fn root(&self) -> RootKind {
+        self.candidate.root
+    }
 }
 
-/// What guard A set up: the staging folders and the scope they live in.
+/// What guard A set up: per pick its root folder and staging folder (inside that root), and the
+/// scope they live in.
 pub(crate) struct Job {
     pub(crate) scope: Scope,
     pub(crate) paks: PathBuf,
-    pub(crate) root: PathBuf,
+    pub(crate) roots: Vec<PathBuf>,
     pub(crate) staging: Vec<StagingDir>,
+}
+
+/// The root folder of every kind the picks install into, from a fresh scan; `None` while that
+/// root does not exist yet.
+pub(crate) struct PickRoots(Vec<(RootKind, Option<PathBuf>)>);
+
+impl PickRoots {
+    pub(crate) fn resolve(content: &ScanContent, input: &ScanInput, picks: &[Pick<'_>]) -> Self {
+        let mut kinds: Vec<RootKind> = picks.iter().map(Pick::root).collect();
+        kinds.sort();
+        kinds.dedup();
+        Self(
+            kinds
+                .into_iter()
+                .map(|kind| (kind, root_folder(content, input, kind)))
+                .collect(),
+        )
+    }
+
+    pub(crate) fn get(&self, kind: RootKind) -> Option<&Path> {
+        self.0
+            .iter()
+            .find(|(each, _)| *each == kind)
+            .and_then(|(_, path)| path.as_deref())
+    }
+
+    pub(crate) fn entries(&self) -> &[(RootKind, Option<PathBuf>)] {
+        &self.0
+    }
 }
 
 /// Step 1: every check that needs no disk. Returns the picks and the dropped clash members.
@@ -55,7 +89,7 @@ pub(crate) fn validate<'a>(
     let picks = resolve_picks(stored, request)?;
     let mut names = HashSet::new();
     for pick in &picks {
-        if !names.insert(fold_key(pick.final_name())) {
+        if !names.insert((pick.root(), fold_key(pick.final_name()))) {
             return Err(blocked(InstallBlock::InvalidName));
         }
     }
@@ -150,16 +184,16 @@ fn resolve_picks<'a>(
 }
 
 /// Steps 4 and 6: every pick's existing match is still the inspected one, and no other entry
-/// fold-equal to its name appeared in the root folder.
+/// fold-equal to its name appeared in its root folder.
 pub(crate) fn check_targets(
     content: &ScanContent,
-    kind: RootKind,
-    root: Option<&Path>,
+    roots: &PickRoots,
     picks: &[Pick<'_>],
 ) -> Result<(), InstallError> {
     let changed = || blocked(InstallBlock::TargetChanged);
     for pick in picks {
-        let (current, _) = find_existing(content, kind, pick.final_name());
+        let root = roots.get(pick.root());
+        let (current, _) = find_existing(content, pick.root(), pick.final_name());
         let same = match (&current, &pick.candidate.existing) {
             (None, None) => true,
             (Some(now), Some(then)) => now.key == then.key && now.mod_ref == then.mod_ref,

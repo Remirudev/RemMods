@@ -81,6 +81,8 @@ export const install: LocaleShape<typeof en> = {
       default: 'Der übliche Ordner für Pak-Mods.',
       chosen: 'Du hast diesen Ordner gewählt.',
     },
+    several:
+      'Das Archiv nennt für jeden Teil einen Ordner, und jeder Teil kommt in seinen eigenen.',
   },
   encoding: {
     label: 'Kodierung der Dateinamen',
@@ -100,6 +102,7 @@ export const install: LocaleShape<typeof en> = {
     variantHint: 'Das sind Alternativen. Wähle eine.',
     nameLabel: 'Ordnername von {{name}}',
     from: 'Aus {{inner}}',
+    into: 'nach {{root}}',
     payload_one: '{{count}} Pak-Datei',
     payload_other: '{{count}} Pak-Dateien',
     shippedOff: 'Kommt ausgeschaltet: {{count}}. Sie bleiben aus.',
@@ -145,8 +148,9 @@ export const install: LocaleShape<typeof en> = {
     shipsBothStates: 'Ein Pak kommt ein- und ausgeschaltet. Das Archiv muss erst repariert werden.',
     scriptMod: 'Das ist eine Skript-Mod (UE4SS). RemMods installiert die noch nicht.',
     noPayload: 'Keine Pak-Dateien gefunden.',
-    mixedRoots: 'Das Archiv mischt Mods-, ~mods- und LogicMods-Ordner.',
-    outsideRoot: 'Dateien außerhalb des Mod-Ordners werden übersprungen: {{count}}',
+    mixedRoots:
+      'Einige Pak-Dateien liegen in {{roots}}, andere in keinem Mod-Ordner, daher weiß RemMods nicht, wohin diese gehören. Entpacke das Archiv und installiere jeden Ordner einzeln. Die erste außerhalb:',
+    outsideRoot: 'Dateien außerhalb der Mod-Ordner werden übersprungen: {{count}}',
     extraFiles: 'Andere Dateien neben den Mods werden nicht installiert: {{count}}',
     pathTooLong: 'Pfade, die für das Spiel womöglich zu lang sind: {{count}}',
     alsoInRoot: 'Eine Mod mit diesem Namen gibt es auch in einem anderen Ordner: {{count}}',

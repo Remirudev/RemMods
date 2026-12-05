@@ -1,6 +1,6 @@
-//! Pure install planning (P4 spec §8.2 P1–P8, P11 fix_name, P18, P19): root detection,
-//! wrappers and candidates, name fixes, source classification (the symlink case is in
-//! `platform_linux_install.rs`).
+//! Pure install planning (P4 spec §8.2 P1–P8, P11 fix_name, P18, P19; one part per root since
+//! 2026-12-05, PLAN §15): root detection, wrappers and candidates, name fixes, source
+//! classification (the symlink case is in `platform_linux_install.rs`).
 #![allow(clippy::expect_used, clippy::disallowed_methods)]
 
 mod support;
@@ -21,10 +21,18 @@ fn paths(list: &[&str]) -> Vec<Vec<String>> {
 }
 
 fn plan_files(list: &[&str]) -> Vec<PlanFile> {
+    plan_files_in(RootKind::Standard, list)
+}
+
+fn plan_files_in(root: RootKind, list: &[&str]) -> Vec<PlanFile> {
     paths(list)
         .into_iter()
-        .map(|path| PlanFile { path })
+        .map(|path| PlanFile { root, path })
         .collect()
+}
+
+fn owned(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|part| (*part).to_owned()).collect()
 }
 
 #[test]
@@ -33,22 +41,125 @@ fn p1_path_segment_legacy() {
     assert_eq!(detection.kind, RootKind::Legacy);
     assert_eq!(detection.reason, RootReason::PathSegment);
     assert_eq!(
-        detection.stripped[0],
-        Some(vec!["Cool".to_owned(), "x.pak".to_owned()])
+        detection.placed[0],
+        Some((RootKind::Legacy, owned(&["Cool", "x.pak"])))
     );
-    assert_eq!(detection.stripped[1], None);
+    assert_eq!(detection.placed[1], None);
+    assert_eq!(detection.roots, vec![RootKind::Legacy]);
     assert_eq!(detection.outside_root, 1);
     assert!(detection.blocks.is_empty());
 }
 
 #[test]
-fn p2_logic_segment_and_mixed_roots() {
+fn p2_logic_segment_and_several_roots() {
     let detection = detect_root(&paths(&["LogicMods/X/x.pak"]));
     assert_eq!(detection.kind, RootKind::Logic);
-    let mixed = detect_root(&paths(&["Mods/A/a.pak", "LogicMods/B/b.pak"]));
-    assert!(mixed.blocks.contains(&IssueCode::MixedRoots));
-    let partial = detect_root(&paths(&["Mods/A/a.pak", "B/b.pak"]));
-    assert!(partial.blocks.contains(&IssueCode::MixedRoots));
+    let several = detect_root(&paths(&[
+        "LogicMods/B/b.pak",
+        "Mods/A/a.pak",
+        "mods/A/a.utoc",
+    ]));
+    assert!(several.blocks.is_empty());
+    assert_eq!(several.roots, vec![RootKind::Standard, RootKind::Logic]);
+    assert_eq!(
+        (several.kind, several.reason),
+        (RootKind::Standard, RootReason::PathSegment)
+    );
+    assert_eq!(
+        several.placed,
+        vec![
+            Some((RootKind::Logic, owned(&["B", "b.pak"]))),
+            Some((RootKind::Standard, owned(&["A", "a.pak"]))),
+            Some((RootKind::Standard, owned(&["A", "a.utoc"]))),
+        ]
+    );
+    assert_eq!(several.unrooted, None);
+}
+
+#[test]
+fn p2_payload_with_and_without_a_root_is_mixed() {
+    let partial = detect_root(&paths(&[
+        "Mods/A/a.pak",
+        "C/c.pak",
+        "B/b.pak",
+        "B/readme.txt",
+    ]));
+    assert_eq!(partial.blocks, vec![IssueCode::MixedRoots]);
+    assert_eq!(partial.roots, vec![RootKind::Standard]);
+    assert_eq!(partial.unrooted, Some(2));
+    assert_eq!(partial.outside_root, 3);
+    let two = detect_root(&paths(&["Mods/A/a.pak", "~mods/M/m.pak", "x.pak"]));
+    assert_eq!(two.blocks, vec![IssueCode::MixedRoots]);
+    assert_eq!(two.roots, vec![RootKind::Standard, RootKind::Legacy]);
+    assert_eq!(two.unrooted, Some(2));
+}
+
+/// The archive that asked for parts (2026-12-05): a stage in `Mods/STG`, its music loose in
+/// `~mods`, videos and notes outside the mod folders.
+#[test]
+fn p2_stage_archive_installs_one_part_per_root() {
+    let files = paths(&[
+        "SM5_THE_MOON/Guide_English.txt",
+        "SM5_THE_MOON/Polaris/Content/Movies/usm/StageSelect/Mov_UI_SS_Stage_04_Colosseum.usm",
+        "SM5_THE_MOON/Polaris/Content/Movies/usm/StageSelect/Mov_UI_SS_Stage_Decide_04_Colosseum.usm",
+        "SM5_THE_MOON/Polaris/Content/Paks/~mods/The_Moon_Ost_P.pak",
+        "SM5_THE_MOON/Preview.png",
+        "SM5_THE_MOON/가이드_한글.txt",
+        "SM5_THE_MOON/Polaris/Content/Paks/Mods/STG/SM5_CBP_P.pak",
+        "SM5_THE_MOON/Polaris/Content/Paks/Mods/STG/SM5_CBP_P.ucas",
+        "SM5_THE_MOON/Polaris/Content/Paks/Mods/STG/SM5_CBP_P.utoc",
+    ]);
+    let detection = detect_root(&files);
+    assert!(detection.blocks.is_empty());
+    assert_eq!(detection.roots, vec![RootKind::Standard, RootKind::Legacy]);
+    assert_eq!(detection.outside_root, 5);
+    let plan_input: Vec<PlanFile> = detection
+        .placed
+        .iter()
+        .flatten()
+        .map(|(root, path)| PlanFile {
+            root: *root,
+            path: path.clone(),
+        })
+        .collect();
+    let plan = plan_candidates(&plan_input, "SM5_THE_MOON_Ver2");
+    let view: Vec<(u32, RootKind, &str, usize, bool)> = plan
+        .candidates
+        .iter()
+        .map(|c| (c.id, c.root, c.name.as_str(), c.files.len(), c.selected))
+        .collect();
+    assert_eq!(
+        view,
+        vec![
+            (0, RootKind::Standard, "STG", 3, true),
+            (1, RootKind::Legacy, "SM5_THE_MOON_Ver2", 1, true),
+        ]
+    );
+    assert!(plan.groups.is_empty());
+    assert!(plan.extra_files.is_empty());
+}
+
+#[test]
+fn p7_same_pak_names_in_two_roots_are_alternatives() {
+    let mut files = plan_files_in(RootKind::Legacy, &["Blue/x.pak"]);
+    files.extend(plan_files_in(RootKind::Standard, &["Red/x.pak"]));
+    files.extend(plan_files_in(RootKind::Logic, &["Other/o.pak"]));
+    let plan = plan_candidates(&files, "Pack");
+    let view: Vec<(u32, RootKind, &str, Option<u32>, bool)> = plan
+        .candidates
+        .iter()
+        .map(|c| (c.id, c.root, c.name.as_str(), c.group, c.selected))
+        .collect();
+    assert_eq!(
+        view,
+        vec![
+            (0, RootKind::Standard, "Red", Some(0), true),
+            (1, RootKind::Legacy, "Blue", Some(0), false),
+            (2, RootKind::Logic, "Other", None, true),
+        ]
+    );
+    assert_eq!(plan.groups.len(), 1);
+    assert_eq!(plan.groups[0].candidates, vec![0, 1]);
 }
 
 #[test]
@@ -192,6 +303,7 @@ fn sample() -> impl Strategy<Value = Vec<String>> {
     let parts = prop::sample::select(vec![
         "Mods",
         "~mods",
+        "LogicMods",
         "Cool",
         "cool",
         "Red",
@@ -221,15 +333,17 @@ proptest! {
             let j = usize::try_from(seed.rotate_left(u32::try_from(i).unwrap_or(0)) % (i as u64 + 1)).unwrap_or(0);
             shuffled.swap(i, j);
         }
-        let a = detect_root(&paths(&refs));
-        let b = detect_root(&paths(&shuffled));
-        prop_assert_eq!((a.kind, a.reason, a.outside_root, &a.blocks), (b.kind, b.reason, b.outside_root, &b.blocks));
-        let mut kept_a: Vec<_> = a.stripped.iter().flatten().cloned().collect();
-        let mut kept_b: Vec<_> = b.stripped.iter().flatten().cloned().collect();
+        let (paths_a, paths_b) = (paths(&refs), paths(&shuffled));
+        let a = detect_root(&paths_a);
+        let b = detect_root(&paths_b);
+        prop_assert_eq!((a.kind, a.reason, a.outside_root, &a.blocks, &a.roots), (b.kind, b.reason, b.outside_root, &b.blocks, &b.roots));
+        prop_assert_eq!(a.unrooted.map(|index| &paths_a[index]), b.unrooted.map(|index| &paths_b[index]));
+        let mut kept_a: Vec<_> = a.placed.iter().flatten().cloned().collect();
+        let mut kept_b: Vec<_> = b.placed.iter().flatten().cloned().collect();
         kept_a.sort();
         kept_b.sort();
         prop_assert_eq!(&kept_a, &kept_b);
-        let files_a: Vec<PlanFile> = kept_a.iter().cloned().map(|path| PlanFile { path }).collect();
+        let files_a: Vec<PlanFile> = kept_a.iter().cloned().map(|(root, path)| PlanFile { root, path }).collect();
         let mut files_b = files_a.clone();
         files_b.reverse();
         let plan_a = plan_candidates(&files_a, "Stem");
@@ -239,7 +353,7 @@ proptest! {
                 .iter()
                 .map(|c| {
                     let members: Vec<_> = c.files.iter().map(|(index, rel)| (files[*index].path.clone(), rel.clone())).collect();
-                    (c.id, c.name.clone(), c.inner.clone(), members, c.group, c.selected)
+                    (c.id, c.root, c.name.clone(), c.inner.clone(), members, c.group, c.selected)
                 })
                 .collect::<Vec<_>>()
         };

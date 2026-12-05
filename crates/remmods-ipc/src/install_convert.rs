@@ -178,6 +178,7 @@ impl From<&core::Candidate> for InstallCandidate {
     fn from(candidate: &core::Candidate) -> Self {
         Self {
             id: candidate.id,
+            root: candidate.root.into(),
             name: candidate.name.clone(),
             inner: candidate.inner.clone(),
             files: candidate.files,
@@ -255,6 +256,12 @@ impl From<&core::Inspection> for Inspection {
             detected_root: inspection.detected_root.into(),
             root_reason: inspection.root_reason.into(),
             root: inspection.root.into(),
+            roots: inspection
+                .roots
+                .iter()
+                .copied()
+                .map(RootKind::from)
+                .collect(),
             candidates: inspection
                 .candidates
                 .iter()

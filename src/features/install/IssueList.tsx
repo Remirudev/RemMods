@@ -10,10 +10,13 @@ const SEVERITY_STYLE = {
   info: { color: 'gray', icon: <IconInfoCircle size={18} stroke={1.8} /> },
 } as const
 
-export function IssueList({ issues }: IssueListProps) {
-  const { t } = useTranslation('install')
+export function IssueList({ issues, roots }: IssueListProps) {
+  const { t, i18n } = useTranslation('install')
   const groups = groupIssues(issues)
   if (groups.length === 0) return null
+  const rootNames = new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(
+    roots.map((root) => t(($) => $.root.options[root])),
+  )
 
   return (
     <Stack gap="xs" data-testid="install-issues">
@@ -28,7 +31,10 @@ export function IssueList({ issues }: IssueListProps) {
             {group.issues.map((issue) => (
               <List.Item key={`${issue.code}:${issue.path}`}>
                 <Text size="sm" component="span">
-                  {t(($) => $.issues[issueTextKey(issue.code)], { count: issue.count })}
+                  {t(($) => $.issues[issueTextKey(issue.code)], {
+                    count: issue.count,
+                    roots: rootNames,
+                  })}
                 </Text>
                 {issue.path !== '' && (
                   <>

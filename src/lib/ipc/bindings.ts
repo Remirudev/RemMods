@@ -575,6 +575,8 @@ export type Inspection = {
 	detectedRoot: RootKind,
 	rootReason: RootReason,
 	root: RootKind,
+	/**  Every root the candidates install into; more than one when the archive names several. */
+	roots: RootKind[],
 	candidates: InstallCandidate[],
 	groups: VariantGroup[],
 	clashes: CaseClash[],
@@ -587,11 +589,12 @@ export type Inspection = {
 export type InstallBlock = "issues" | "invalidName" | "unresolvedClash" | "noSelection" | "variantConflict" | "replaceNotConfirmed" | "replaceMismatch" | "ambiguous" | "targetChanged";
 
 /**
- *  One folder the source would install. `nameIssue` is the name-rule code (e.g.
+ *  One folder the source would install, into `root`. `nameIssue` is the name-rule code (e.g.
  *  `reserved_device_name`).
  */
 export type InstallCandidate = {
 	id: number,
+	root: RootKind,
 	name: string,
 	inner: string,
 	files: number,

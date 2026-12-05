@@ -63,7 +63,7 @@ export function InstallPreview({ flow, inspection, choices, onClose }: InstallPr
         />
       )}
       <CaseClashPicker inspection={inspection} choices={choices} onChoices={flow.setChoices} />
-      <IssueList issues={inspection.issues} />
+      <IssueList issues={inspection.issues} roots={inspection.roots} />
       <Stack gap="xs">
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>

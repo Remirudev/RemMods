@@ -1,7 +1,8 @@
-//! Which mod root an archive's files belong to (spec §5.3 step 6). Pure and independent of the
-//! order of its input.
+//! Which mod roots an archive's files belong to (spec §5.3 step 6, amended 2026-12-05: one part
+//! per root, PLAN §15). Pure and independent of the order of its input.
 
 use super::model::{IssueCode, RootReason};
+use super::plan::path_order;
 use crate::mods::RootKind;
 
 const LIVE_PAYLOAD: [&str; 4] = ["pak", "ucas", "utoc", "sig"];
@@ -9,15 +10,21 @@ const OFF_PAYLOAD: [&str; 4] = ["pak-x", "ucas-x", "utoc-x", "sig-x"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RootDetection {
+    /// The first of `roots`.
     pub kind: RootKind,
     pub reason: RootReason,
-    /// Per input file: its path below the root segment, or `None` when it lies outside the root
-    /// (`OutsideRoot`). Without segments every path is kept as it is.
-    pub stripped: Vec<Option<Vec<String>>>,
-    /// Files dropped as outside the root.
+    /// The roots the payload goes to, in `RootKind` order. More than one makes one part per root.
+    pub roots: Vec<RootKind>,
+    /// Per input file: its root and its path below the root segment, or `None` when it lies
+    /// outside every root (`OutsideRoot`). Without segments every path is kept as it is.
+    pub placed: Vec<Option<(RootKind, Vec<String>)>>,
+    /// Files dropped as outside the roots.
     pub outside_root: u32,
     /// `MixedRoots`, `ScriptMod`, `NoPayload` (in that order).
     pub blocks: Vec<IssueCode>,
+    /// With `MixedRoots`: the input index of the first payload file (by path) without a root
+    /// segment.
+    pub unrooted: Option<usize>,
 }
 
 /// `.pak/.ucas/.utoc/.sig` and their `-x` forms, ASCII-case-insensitive.
@@ -50,8 +57,7 @@ fn root_segment(name: &str) -> Option<RootKind> {
 
 /// The first folder component naming a root, with its position.
 fn first_segment(path: &[String]) -> Option<(usize, RootKind)> {
-    let folders = path.split_last().map_or(&[][..], |(_, folders)| folders);
-    folders
+    folder_of(path)
         .iter()
         .enumerate()
         .find_map(|(index, part)| root_segment(part).map(|kind| (index, kind)))
@@ -62,20 +68,20 @@ fn file_name(path: &[String]) -> &str {
 }
 
 pub fn detect_root(files: &[Vec<String>]) -> RootDetection {
-    let payload: Vec<&Vec<String>> = files
-        .iter()
-        .filter(|path| is_payload_name(file_name(path)))
+    let payload: Vec<usize> = (0..files.len())
+        .filter(|&index| is_payload_name(file_name(&files[index])))
         .collect();
-    let segments: Vec<Option<RootKind>> = payload
+    let mut roots: Vec<RootKind> = payload
         .iter()
-        .map(|path| first_segment(path).map(|(_, kind)| kind))
+        .filter_map(|&index| first_segment(&files[index]).map(|(_, kind)| kind))
         .collect();
+    roots.sort();
+    roots.dedup();
     let mut blocks = Vec::new();
-    let with_segment = segments.iter().filter(|kind| kind.is_some()).count();
-    let detection = if with_segment > 0 {
-        by_segment(files, &segments, with_segment == payload.len(), &mut blocks)
-    } else {
+    let detection = if roots.is_empty() {
         without_segment(files, &mut blocks)
+    } else {
+        by_segment(files, &payload, roots, &mut blocks)
     };
     if payload.is_empty() {
         blocks.push(IssueCode::NoPayload);
@@ -86,24 +92,29 @@ pub fn detect_root(files: &[Vec<String>]) -> RootDetection {
     }
 }
 
+/// Each file goes to the root its own first segment names, when the payload uses that root.
+/// Payload without a segment next to payload with one has no root to go to: `MixedRoots`.
 fn by_segment(
     files: &[Vec<String>],
-    segments: &[Option<RootKind>],
-    all_have_one: bool,
+    payload: &[usize],
+    roots: Vec<RootKind>,
     blocks: &mut Vec<IssueCode>,
 ) -> RootDetection {
-    let mut kinds: Vec<RootKind> = segments.iter().flatten().copied().collect();
-    kinds.sort_by_key(|kind| kind_rank(*kind));
-    kinds.dedup();
-    if !all_have_one || kinds.len() > 1 {
+    let unrooted = payload
+        .iter()
+        .copied()
+        .filter(|&index| first_segment(&files[index]).is_none())
+        .min_by_key(|&index| path_order(&files[index]));
+    if unrooted.is_some() {
         blocks.push(IssueCode::MixedRoots);
     }
-    let kind = kinds.first().copied().unwrap_or(RootKind::Standard);
     let mut outside_root = 0;
-    let stripped = files
+    let placed = files
         .iter()
         .map(|path| match first_segment(path) {
-            Some((index, found)) if found == kind => Some(path[index + 1..].to_vec()),
+            Some((index, kind)) if roots.contains(&kind) => {
+                Some((kind, path[index + 1..].to_vec()))
+            }
             _ => {
                 outside_root += 1;
                 None
@@ -111,11 +122,13 @@ fn by_segment(
         })
         .collect();
     RootDetection {
-        kind,
+        kind: roots.first().copied().unwrap_or(RootKind::Standard),
         reason: RootReason::PathSegment,
-        stripped,
+        roots,
+        placed,
         outside_root,
         blocks: Vec::new(),
+        unrooted,
     }
 }
 
@@ -144,20 +157,17 @@ fn without_segment(files: &[Vec<String>], blocks: &mut Vec<IssueCode>) -> RootDe
     RootDetection {
         kind,
         reason,
-        stripped: files.iter().cloned().map(Some).collect(),
+        roots: vec![kind],
+        placed: files
+            .iter()
+            .map(|path| Some((kind, path.clone())))
+            .collect(),
         outside_root: 0,
         blocks: Vec::new(),
+        unrooted: None,
     }
 }
 
 fn folder_of(path: &[String]) -> &[String] {
     path.split_last().map_or(&[][..], |(_, folders)| folders)
-}
-
-fn kind_rank(kind: RootKind) -> u8 {
-    match kind {
-        RootKind::Standard => 0,
-        RootKind::Legacy => 1,
-        RootKind::Logic => 2,
-    }
 }

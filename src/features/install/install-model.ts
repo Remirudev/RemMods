@@ -164,6 +164,11 @@ export function withName(options: InspectOptions, id: number, name: string): Ins
   return { ...options, names: name === '' ? rest : [...rest, { id, name }] }
 }
 
+// The archive names more than one mod folder: each part goes where the archive puts it.
+export function hasSeveralRoots(inspection: Inspection): boolean {
+  return inspection.roots.length > 1
+}
+
 export function showsEncoding(inspection: Inspection): boolean {
   return inspection.legacyNames || hasIssue(inspection.issues, 'undecodable')
 }
