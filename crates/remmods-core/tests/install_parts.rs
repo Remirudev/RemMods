@@ -11,10 +11,11 @@ use install_support::{
     InstallFixture, State, default_request, fixture, has_issue, install_error, journal_entries,
 };
 use remmods_core::install::{
-    InspectOptions, Inspection, InstallBlock, InstallError, IssueCode, IssueSeverity, NameOverride,
-    ReplacedOld, RootReason,
+    InspectOptions, Inspection, InstallBlock, InstallError, IssueCode, IssueSeverity, KeptReason,
+    NameOverride, ReplacedOld, RootReason,
 };
 use remmods_core::mods::{ModState, RootKind};
+use remmods_core::platform;
 use remmods_core::safe_fs::{FaultPlan, Scope};
 
 const STAGE_ZIP: &str = "SM5_THE_MOON_Ver2.zip";
@@ -256,13 +257,28 @@ fn m1_replace_matches_only_the_parts_own_root() {
         }
     ));
     let outcome = fixture.start(&inspection).expect("install");
-    assert_eq!(outcome.installed[0].replaced, Some(ReplacedOld::Trashed));
+    // Tests never reach the Recycle Bin, so on Windows the old version stays as an inert Repair
+    // leftover (as in D6).
+    let windows = platform::os_kind() == platform::OsKind::Windows;
+    let expected = if windows {
+        ReplacedOld::KeptInRepair {
+            reason: KeptReason::TrashUnavailable,
+        }
+    } else {
+        ReplacedOld::Trashed
+    };
+    assert_eq!(outcome.installed[0].replaced, Some(expected));
     assert_eq!(outcome.installed[1].replaced, None);
     assert!(!fixture.exists("Mods/STG/old.pak"));
     assert_eq!(fixture.read("Mods/STG/SM5_CBP_P.pak"), b"stage pak");
     assert_eq!(fixture.read("Mods/SM5_THE_MOON_Ver2/z.pak"), b"other root");
     assert!(fixture.exists(&format!("~mods/{MUSIC}/The_Moon_Ost_P.pak")));
-    assert_no_staging(&fixture);
+    if windows {
+        assert!(fixture.temp_folders("~mods").is_empty());
+        assert!(journal_entries(&fixture.fx.paths.data_dir).is_empty());
+    } else {
+        assert_no_staging(&fixture);
+    }
 }
 
 /// Stage part: set-aside folder, old.pak → -x, staging → STG, three `-x` strips; music part:
