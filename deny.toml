@@ -11,6 +11,10 @@ all-features = true
 # Tauri's tree carries crates RustSec lists as unmaintained (proc-macro-error, paste, parts of zbus).
 unmaintained = "workspace"
 yanked = "warn"
+# One advisory id per entry, so a later vulnerability in the same crate still fails.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained (no fixed release, not a vulnerability); kept by the owner's decision, PLAN §15, 2026-12-05" },
+]
 
 [licenses]
 # Everything not listed is denied, including GPL, LGPL and the UnRAR licence.
