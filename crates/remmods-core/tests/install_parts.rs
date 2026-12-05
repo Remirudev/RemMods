@@ -339,6 +339,24 @@ fn m1_crash_during_the_commit_rolls_both_roots_back() {
     }
 }
 
+/// Every root is created before the first staging folder: a root that cannot be created leaves
+/// no staging behind in the roots that already exist.
+#[test]
+fn m1_a_root_that_cannot_be_made_stages_nothing() {
+    let fixture = fixture(&[
+        ("Mods/Other/o.pak", b"o"),
+        ("~mods", b"a file, not a folder"),
+    ]);
+    let zip = stage_zip(&fixture);
+    let inspection = fixture.inspect(&zip);
+    assert_eq!(inspection.roots, vec![RootKind::Standard, RootKind::Legacy]);
+    let before = fixture.state();
+    assert!(fixture.start(&inspection).is_err());
+    assert_eq!(fixture.state(), before);
+    assert!(fixture.temp_folders("Mods").is_empty());
+    assert!(journal_entries(&fixture.fx.paths.data_dir).is_empty());
+}
+
 #[test]
 fn m1_paks_inside_and_outside_the_roots_are_refused() {
     let fixture = fixture(&[]);

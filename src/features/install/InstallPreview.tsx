@@ -5,7 +5,7 @@ import { CandidateList } from './CandidateList'
 import { CaseClashPicker } from './CaseClashPicker'
 import { EncodingSelect } from './EncodingSelect'
 import { IssueList } from './IssueList'
-import { needsAutoFix, setAutoFix, showsEncoding, startBlockers } from './install-model'
+import { foundRoots, needsAutoFix, setAutoFix, showsEncoding, startBlockers } from './install-model'
 import { RootSelect } from './RootSelect'
 import type { InstallPreviewProps } from './types'
 
@@ -63,7 +63,7 @@ export function InstallPreview({ flow, inspection, choices, onClose }: InstallPr
         />
       )}
       <CaseClashPicker inspection={inspection} choices={choices} onChoices={flow.setChoices} />
-      <IssueList issues={inspection.issues} roots={inspection.roots} />
+      <IssueList issues={inspection.issues} roots={foundRoots(inspection)} />
       <Stack gap="xs">
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>

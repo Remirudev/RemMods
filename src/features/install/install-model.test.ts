@@ -3,6 +3,7 @@ import { makeCandidate, makeInspection, makeIssue } from '../../test/install-fix
 import {
   buildStartRequest,
   carryChoices,
+  foundRoots,
   hasSeveralRoots,
   initialChoices,
   keepClashPath,
@@ -191,5 +192,15 @@ describe('hasSeveralRoots', () => {
       { roots: ['standard', 'legacy'] },
     )
     expect(hasSeveralRoots(parts)).toBe(true)
+    expect(foundRoots(parts)).toEqual(['standard', 'legacy'])
+  })
+
+  it('names the folder the archive names for a single-root source moved elsewhere', () => {
+    const moved = makeInspection([makeCandidate(0, 'Cool', { root: 'logic' })], {
+      detectedRoot: 'legacy',
+      rootReason: 'chosen',
+      root: 'logic',
+    })
+    expect(foundRoots(moved)).toEqual(['legacy'])
   })
 })

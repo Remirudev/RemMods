@@ -258,4 +258,20 @@ describe('InstallPreview', () => {
     expect(within(list).getByText('Extra/b.pak')).toBeVisible()
     expect(installButton()).toBeDisabled()
   })
+
+  it('names the folder in the archive, not the chosen one, when paks lie outside it', async () => {
+    renderPreview(() =>
+      makeInspection([makeCandidate(0, 'A', { root: 'logic' })], {
+        blocked: true,
+        detectedRoot: 'standard',
+        rootReason: 'chosen',
+        root: 'logic',
+        issues: [makeIssue('mixedRoots', 'block', { path: 'Extra/b.pak' })],
+      }),
+    )
+    const list = await screen.findByTestId('install-issues')
+    expect(
+      within(list).getByText(/Some pak files are in Mods, others in no mod folder/),
+    ).toBeVisible()
+  })
 })

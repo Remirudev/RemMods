@@ -102,7 +102,7 @@ export const install: LocaleShape<typeof en> = {
     variantHint: 'Das sind Alternativen. Wähle eine.',
     nameLabel: 'Ordnername von {{name}}',
     from: 'Aus {{inner}}',
-    into: 'nach {{root}}',
+    into: 'in {{root}}',
     payload_one: '{{count}} Pak-Datei',
     payload_other: '{{count}} Pak-Dateien',
     shippedOff: 'Kommt ausgeschaltet: {{count}}. Sie bleiben aus.',
