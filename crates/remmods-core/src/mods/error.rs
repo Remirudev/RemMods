@@ -19,6 +19,9 @@ pub enum ModsError {
     Blocked { key: String, reason: ToggleBlock },
     #[error("the game is running")]
     GameRunning,
+    /// Item files would move while the game runs; never applied anyway (PLAN §15).
+    #[error("the game is running and item files would move")]
+    GameRunningItems,
     #[error("the Paks folder has no smoke-fixture marker")]
     NotAFixture,
     #[error("the new name equals the current one")]
@@ -59,6 +62,7 @@ impl ModsError {
             Self::NotShellSafe => "not_shell_safe",
             Self::Blocked { .. } => "blocked",
             Self::GameRunning => "game_running",
+            Self::GameRunningItems => "game_running_items",
             Self::NotAFixture => "not_a_fixture",
             Self::RenameUnchanged => "rename_unchanged",
             Self::InvalidName { .. } => "invalid_name",

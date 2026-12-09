@@ -8,6 +8,7 @@ use super::candidates::{CandidateInput, build_candidates};
 use super::detect_root::detect_root;
 use super::files::{FileItem, Files, collect_files, folded_path};
 use super::issues::{Issues, count};
+use super::items::ItemContext;
 use super::model::{
     Candidate, InspectOptions, Inspection, IssueCode, IssueSeverity, RootReason, VariantGroup,
 };
@@ -16,6 +17,7 @@ use super::service::StoredInspection;
 use crate::archive::{Entry, EntryKind, Listing, SourceFingerprint};
 use crate::mods::{RootKind, ScanContent, ScanInput};
 use crate::platform;
+use crate::safe_fs::is_item_file_name;
 
 /// Space headroom: an install needs 1.1 × its bytes.
 pub(crate) fn needs_space(bytes: u64) -> u64 {
@@ -34,6 +36,7 @@ pub(crate) struct InspectInput<'a> {
     pub(crate) content: &'a ScanContent,
     pub(crate) scan_input: &'a ScanInput,
     pub(crate) available_override: Option<u64>,
+    pub(crate) items: &'a ItemContext,
 }
 
 pub(crate) fn inspect(input: &InspectInput<'_>) -> StoredInspection {
@@ -111,13 +114,13 @@ fn plan_files(
         };
         issues.block(*code, path);
     }
-    let outside: Vec<&FileItem> = files
+    let (mut stray_items, outside): (Vec<&FileItem>, Vec<&FileItem>) = files
         .items
         .iter()
         .zip(&detection.placed)
         .filter(|(_, placed)| placed.is_none())
         .map(|(item, _)| item)
-        .collect();
+        .partition(|item| is_item_file(item));
     if let Some(first) = outside.first() {
         let n = count(outside.len());
         issues.add_count(
@@ -161,8 +164,14 @@ fn plan_files(
         }
     }
     let plan = plan_candidates(&plan_input, &input.source_stem);
-    if let Some(&first) = plan.extra_files.first() {
-        let n = count(plan.extra_files.len());
+    let (extra_items, extra_files): (Vec<usize>, Vec<usize>) = plan
+        .extra_files
+        .iter()
+        .copied()
+        .partition(|&index| is_item_file(&items[index]));
+    stray_items.extend(extra_items.iter().map(|&index| &items[index]));
+    if let Some(&first) = extra_files.first() {
+        let n = count(extra_files.len());
         issues.add_count(
             IssueSeverity::Info,
             IssueCode::ExtraFiles,
@@ -170,6 +179,21 @@ fn plan_files(
             n,
         );
     }
+    // Item files outside the mod folders belong to the archive's only mod (PLAN §15).
+    let only_candidate = plan.candidates.len() == 1;
+    if !only_candidate && let Some(first) = stray_items.first() {
+        issues.add_count(
+            IssueSeverity::Info,
+            IssueCode::ItemFilesUnassigned,
+            &first.display,
+            count(stray_items.len()),
+        );
+    }
+    let stray: Vec<FileItem> = if only_candidate {
+        stray_items.into_iter().cloned().collect()
+    } else {
+        Vec::new()
+    };
     let root_paths: Vec<(RootKind, Option<PathBuf>)> = inspection
         .roots
         .iter()
@@ -192,6 +216,8 @@ fn plan_files(
         game_view_len: input.scan_input.game_view_len,
         names: &input.options.names,
         content: input.content,
+        item_ctx: input.items,
+        stray_items: &stray,
     };
     let (candidates, stored_candidates) = build_candidates(&candidate_input, &plan, issues);
     inspection.groups = plan
@@ -213,6 +239,12 @@ fn plan_files(
     check_space(&candidates, inspection.available_bytes, issues);
     inspection.candidates = candidates;
     stored.candidates = stored_candidates;
+}
+
+fn is_item_file(item: &FileItem) -> bool {
+    item.path
+        .last()
+        .is_some_and(|name| is_item_file_name(std::ffi::OsStr::new(name)))
 }
 
 /// A file path that is also (fold-equal) a folder prefix of another file.

@@ -6,6 +6,7 @@ use std::collections::HashSet;
 
 use super::error::ModsError;
 use super::manage_target::{ManageAction, Managed, ModTarget, resolve_managed};
+use super::meta_store::ModMeta;
 use super::model::{ScanContent, ScanInput};
 use super::service::Refreshed;
 use super::trash::trash_managed;
@@ -93,6 +94,7 @@ impl Core {
         validate_targets(&request.targets)?;
         let (rows, refreshed) = self.run_managed_bulk(|guard, input, content| {
             self.running_retry(request.apply_while_running)?;
+            let meta = self.mods.meta().load().meta;
             let mut rows = Vec::with_capacity(request.targets.len());
             let mut stopped = false;
             for target in &request.targets {
@@ -101,7 +103,7 @@ impl Core {
                     rows.push(not_run(content, target));
                     continue;
                 }
-                rows.push(self.trash_row(guard, input, content, target, fault));
+                rows.push(self.trash_row(guard, (input, content, &meta), target, fault));
                 stopped = self.ops.busy().cancel_requested();
             }
             Ok(rows)
@@ -112,8 +114,7 @@ impl Core {
     fn trash_row(
         &self,
         guard: &WriteGuard<'_>,
-        input: &ScanInput,
-        content: &ScanContent,
+        (input, content, meta): (&ScanInput, &ScanContent, &ModMeta),
         target: &ModTarget,
         fault: Option<FaultPlan>,
     ) -> BulkRow {
@@ -124,7 +125,17 @@ impl Core {
         let name = display_name(&managed);
         let trashed = managed
             .check(ManageAction::Trash)
-            .and_then(|()| trash_managed(guard, &self.trash_env, input, &managed, fault.as_ref()));
+            .and_then(|()| self.items_to_bring_home(guard, meta, &managed, input))
+            .and_then(|out| {
+                trash_managed(
+                    guard,
+                    &self.trash_env,
+                    input,
+                    &managed,
+                    fault.as_ref(),
+                    &out,
+                )
+            });
         let result = match trashed {
             Ok((items, kind)) => BulkRowResult::Trashed { items, kind },
             Err(ModsError::TrashUnavailable { reason, size }) => {

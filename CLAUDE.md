@@ -142,12 +142,20 @@ A new feature is a core module + `commands/<feature>.rs` + DTOs in `remmods-ipc`
   `WriteGuard::replace_skin_saves` replaces exactly `customize_save_data_{0..4}_1.sav` in one
   `Saved/SaveGames/<id>` folder, whole files only. No other save is written, `global1.sav` above
   all, and RemMods never looks inside a save: no decryption, no key.
-- The Trash is reached only through `platform::trash_location` + `safe_fs` `WriteGuard::trash`; on
-  Windows that means the Recycle Bin via `platform::recycle`, only with `TopdirPolicy::Detect`
-  (`TrashEnv::from_env()` in the shell). Tests pass a `TrashEnv` inside their TempDir and never use
-  `TrashEnv::from_env()` (only the shell does); only `platform_windows_recycle.rs` opts in to the
-  Recycle Bin (`Detect`, its own `remmods-recycle-test-*` items), and the sink aborts every
-  permanent delete.
+  Fourth exception, item files (approved 2026-12-09, PLAN §15): RemMods moves the TKData Mod
+  Loader's `.tkmod` files between a mod's own folder and `<game>/Polaris/Content/Binary/Mods/tkmod`:
+  only `*.tkmod` names directly in that folder, only files it installed itself (named in
+  `mod-meta.json`), never `fbsdata_extract`, `Movesets` or anything else there, and never a folder
+  it would have to create. These moves are the only cross-folder renames (same name, one device,
+  never replacing). A same-name file RemMods did not install goes to the Trash only when the user
+  turned on Replace for item files in the install dialog. Anything that moves item files needs the
+  game closed, with no apply-anyway.
+- The Trash is reached only through `platform::trash_location` + `safe_fs` `WriteGuard::trash`
+  (`WriteGuard::trash_item_files` for item files); on Windows that means the Recycle Bin via
+  `platform::recycle`, only with `TopdirPolicy::Detect` (`TrashEnv::from_env()` in the shell).
+  Tests pass a `TrashEnv` inside their TempDir and never use `TrashEnv::from_env()` (only the
+  shell does); only `platform_windows_recycle.rs` opts in to the Recycle Bin (`Detect`, its own
+  `remmods-recycle-test-*` items), and the sink aborts every permanent delete.
   Permanent delete needs a token from `mods_delete_prepare` (the second confirmation);
   `remove_aside` and `discard_staging` (one shared inert-temp-folder check) are the only recursive
   deletes under a mod root.

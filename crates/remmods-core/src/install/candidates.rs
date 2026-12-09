@@ -7,6 +7,7 @@ use super::detect_root::{is_live_payload_name, is_off_payload_name};
 use super::existing::find_existing;
 use super::files::{FileItem, folded_path};
 use super::issues::{Issues, count};
+use super::items::{ItemContext, plan_item_files};
 use super::model::{Candidate, IssueCode, NameOverride};
 use super::names_fix::{
     extension_of, file_name_issue, fix_folder_name, fix_name, folder_name_issue, stem_of,
@@ -15,9 +16,10 @@ use super::plan::{CandidatePlan, PlannedCandidate};
 use super::service::{StoredCandidate, StoredFile};
 use crate::mods::path_length::path_too_long;
 use crate::mods::{RootKind, ScanContent};
+use crate::safe_fs::is_item_file_name;
 use crate::safe_fs::names::{DISABLED_PREFIX, LOGIC_NAME_MAX_BYTES, fold_key, utf16_len};
 
-const NESTED: [&str; 4] = ["zip", "7z", "rar", "tkmod"];
+const NESTED: [&str; 3] = ["zip", "7z", "rar"];
 
 /// What the candidate step needs besides the plan.
 pub(crate) struct CandidateInput<'a> {
@@ -30,6 +32,9 @@ pub(crate) struct CandidateInput<'a> {
     pub(crate) game_view_len: usize,
     pub(crate) names: &'a [NameOverride],
     pub(crate) content: &'a ScanContent,
+    pub(crate) item_ctx: &'a ItemContext,
+    /// Item files outside every candidate folder, given to the archive's only candidate.
+    pub(crate) stray_items: &'a [FileItem],
 }
 
 impl CandidateInput<'_> {
@@ -68,9 +73,14 @@ fn build_one(
         .find(|name| name.id == planned.id)
         .map_or_else(|| planned.name.clone(), |name| name.name.clone());
     let mut kept: Vec<(&FileItem, &Vec<String>)> = Vec::new();
+    let mut item_files: Vec<&FileItem> = Vec::new();
     for (index, rel) in &planned.files {
         let item = &input.items[*index];
         let file_name = rel.last().map_or("", String::as_str);
+        if is_item_file_name(std::ffi::OsStr::new(file_name)) {
+            item_files.push(item);
+            continue;
+        }
         if is_nested_archive(file_name) {
             issues.info(IssueCode::NestedArchive, &item.display);
             continue;
@@ -95,7 +105,24 @@ fn build_one(
     if !also_in.is_empty() {
         issues.info(IssueCode::AlsoInRoot, &final_name);
     }
-    let files: Vec<StoredFile> = kept
+    item_files.extend(input.stray_items.iter());
+    let replaced_row = existing.as_ref().and_then(|existing| {
+        input
+            .content
+            .rows
+            .iter()
+            .find(|row| row.key == existing.key && row.mod_ref == existing.mod_ref)
+    });
+    let replaced_items = replaced_row.map(|row| input.item_ctx.items_of(row));
+    let replaced = replaced_row
+        .zip(replaced_items.as_deref())
+        .map(|(row, items)| (row.key.as_str(), items));
+    let (item_infos, item_stored) = plan_item_files(input.item_ctx, &item_files, replaced, issues);
+    let item_names: Vec<String> = item_stored
+        .iter()
+        .filter_map(|file| file.dest.last().cloned())
+        .collect();
+    let mut files: Vec<StoredFile> = kept
         .iter()
         .zip(dests)
         .map(|((item, _), dest)| StoredFile {
@@ -106,6 +133,7 @@ fn build_one(
             mtime: item.mtime,
         })
         .collect();
+    files.extend(item_stored);
     let too_long = is_path_too_long(input, planned.root, &final_name, &files);
     if too_long {
         issues.warn(IssueCode::PathTooLong, &final_name);
@@ -139,10 +167,12 @@ fn build_one(
         existing,
         also_in,
         path_too_long: too_long,
+        item_files: item_infos,
     };
     let stored = StoredCandidate {
         id: planned.id,
         files,
+        items: item_names,
     };
     (candidate, stored)
 }

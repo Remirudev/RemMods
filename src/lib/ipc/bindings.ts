@@ -169,7 +169,9 @@ export const events = {
  *  Error returned by every command. Carries no English: the UI translates by `kind`, and the raw
  *  OS error only goes to the log.
  */
-export type AppError = { kind: "busy" } | { kind: "io"; op: string; class: OsErrorClass } | { kind: "invalidInput"; field: string } | { kind: "readOnly" } | { kind: "internal" } | { kind: "stale" } | { kind: "gameNotSet" } | { kind: "invalidGameFolder"; reason: FolderProblem } | { kind: "launchFailed" } | { kind: "revealFailed"; reason: RevealProblem } | { kind: "gameRunning" } | { kind: "targetExists" } | { kind: "outOfScope" } | { kind: "toggleBlocked"; reason: ToggleBlock } | 
+export type AppError = { kind: "busy" } | { kind: "io"; op: string; class: OsErrorClass } | { kind: "invalidInput"; field: string } | { kind: "readOnly" } | { kind: "internal" } | { kind: "stale" } | { kind: "gameNotSet" } | { kind: "invalidGameFolder"; reason: FolderProblem } | { kind: "launchFailed" } | { kind: "revealFailed"; reason: RevealProblem } | { kind: "gameRunning" } | 
+/**  Item files would move while the game runs: never applied anyway (PLAN §15). */
+{ kind: "gameRunningItems" } | { kind: "targetExists" } | { kind: "outOfScope" } | { kind: "toggleBlocked"; reason: ToggleBlock } | 
 /**
  *  A rename batch failed and was rolled back; `stuck` ops could not be undone (recovered on
  *  the next start), `folder` says a folder rename was refused because something held it.
@@ -295,6 +297,9 @@ export type AssetsStatus = {
 	failed: number,
 };
 
+/**  The author asked for at install time, per installed mod. */
+export type AuthorOutcome = "saved" | "failed";
+
 export type BaseIndexState = "complete" | "partial" | "unavailable" | "loading";
 
 /**
@@ -342,6 +347,8 @@ export type BusyPhase = "waiting" | "done" | "timedOut" | "cancelled" | "failed"
 export type CandidatePick = {
 	id: number,
 	replace: boolean,
+	/**  Same-name item files RemMods did not install go to the Trash. */
+	replaceItems: boolean,
 };
 
 export type CaseClash = {
@@ -586,7 +593,7 @@ export type Inspection = {
 };
 
 /**  Why a start was refused before anything was written (`AppError::InstallBlocked`). */
-export type InstallBlock = "issues" | "invalidName" | "unresolvedClash" | "noSelection" | "variantConflict" | "replaceNotConfirmed" | "replaceMismatch" | "ambiguous" | "targetChanged";
+export type InstallBlock = "issues" | "invalidName" | "unresolvedClash" | "noSelection" | "variantConflict" | "replaceNotConfirmed" | "replaceMismatch" | "ambiguous" | "targetChanged" | "itemsNotConfirmed";
 
 /**
  *  One folder the source would install, into `root`. `nameIssue` is the name-rule code (e.g.
@@ -608,6 +615,7 @@ export type InstallCandidate = {
 	existing: ExistingMatch | null,
 	alsoIn: RootKind[],
 	pathTooLong: boolean,
+	itemFiles: ItemFile[],
 };
 
 /**
@@ -639,7 +647,7 @@ export type InstallIssue = {
 	count: number,
 };
 
-export type InstallIssueCode = "unsafePath" | "link" | "special" | "antiItem" | "duplicateIdentical" | "duplicateDiffers" | "duplicateRaw" | "caseClash" | "invalidName" | "notPortable" | "undecodable" | "legacyNames" | "nestedArchive" | "shipsDisabled" | "shipsBothStates" | "scriptMod" | "noPayload" | "mixedRoots" | "outsideRoot" | "extraFiles" | "pathTooLong" | "alsoInRoot" | "ambiguous" | "replaces" | "noSpace" | "emptyDirs";
+export type InstallIssueCode = "unsafePath" | "link" | "special" | "antiItem" | "duplicateIdentical" | "duplicateDiffers" | "duplicateRaw" | "caseClash" | "invalidName" | "notPortable" | "undecodable" | "legacyNames" | "nestedArchive" | "shipsDisabled" | "shipsBothStates" | "scriptMod" | "noPayload" | "mixedRoots" | "outsideRoot" | "extraFiles" | "pathTooLong" | "alsoInRoot" | "ambiguous" | "replaces" | "noSpace" | "emptyDirs" | "itemFolderMissing" | "itemFileForeign" | "itemFileOwned" | "itemFilesUnassigned" | "itemFileDuplicate";
 
 export type InstallOutcome = {
 	snapshot: ModsSnapshot,
@@ -668,9 +676,26 @@ export type InstalledMod = {
 	rel: string,
 	files: number,
 	replaced: ReplacedOld | null,
+	/**  Null when no author was given. */
+	author: AuthorOutcome | null,
+	/**  Item files put into the loader's item folder. */
+	items: number,
 };
 
 export type IssueSeverity = "block" | "warn" | "info";
+
+/**
+ *  One of the loader's item files (`.tkmod`) a candidate ships; `owner` is the owning mod's key
+ *  when `owned`.
+ */
+export type ItemFile = {
+	name: string,
+	state: ItemFileState,
+	owner: string | null,
+};
+
+/**  What one of a candidate's item files meets in the loader's item folder (PLAN §15). */
+export type ItemFileState = "new" | "replaces" | "foreign" | "owned" | "noFolder";
 
 export type ItemNameSource = "itemList" | "matched" | "modText" | "internal";
 
@@ -1132,6 +1157,8 @@ export type StartRequest = {
 	clashes: ClashPick[],
 	autoFix: boolean,
 	applyWhileRunning: boolean,
+	/**  Written into each installed mod's `modinfo.json`; blank = none. */
+	author: string,
 };
 
 export type SteamKind = "native" | "flatpak" | "snap" | "windows";

@@ -49,6 +49,8 @@ pub enum AppError {
         reason: RevealProblem,
     },
     GameRunning,
+    /// Item files would move while the game runs: never applied anyway (PLAN §15).
+    GameRunningItems,
     TargetExists,
     OutOfScope,
     ToggleBlocked {
@@ -285,6 +287,7 @@ fn mods_error(error: ModsError) -> AppError {
             reason: reason.into(),
         },
         ModsError::GameRunning => AppError::GameRunning,
+        ModsError::GameRunningItems => AppError::GameRunningItems,
         ModsError::NotAFixture => AppError::invalid_input("fixture"),
         ModsError::RenameUnchanged => AppError::invalid_input("name"),
         ModsError::InvalidName { code } => AppError::InvalidName {

@@ -8,16 +8,19 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::api::{check_fingerprint, open_source};
+use super::author::requested_author;
 use super::commit::{PickOps, pick_ops, trash_aside};
 use super::error::{InstallBlock, InstallError, blocked};
 use super::existing::find_existing;
 use super::inspect::{available_space, needs_space};
+use super::issues::count;
+use super::items::{ItemContext, pick_items};
 use super::job::{Job, Pick, PickRoots, check_targets, validate};
 use super::model::{InstallOutcome, InstallPhase, InstallProgress, InstalledMod, StartRequest};
 use super::service::{InstallHooks, JobSlot, StoredInspection};
 use super::stage::{InstallTarget, build_plan, run_extract};
 use crate::archive::{ArchiveError, ExtractPlan, Limits};
-use crate::mods::{ModRow, ScanContent};
+use crate::mods::{ModRow, ModsError, ScanContent};
 use crate::safe_fs::{RetryMode, WriteGuard};
 use crate::{Core, CoreError};
 
@@ -43,7 +46,11 @@ impl Core {
             .get(&request.inspection)
             .ok_or(InstallError::UnknownInspection)?;
         let (picks, dropped) = validate(&stored, request)?;
+        let author = requested_author(&request.author)?;
         let slot = self.install.begin_job()?;
+        if self.picks_move_items(&picks) && self.game_running_now() {
+            return Err(ModsError::GameRunningItems.into());
+        }
         let retry = self.running_retry(request.apply_while_running)?;
         check_fingerprint(&stored)?;
         let hooks = self.install.hooks();
@@ -66,7 +73,7 @@ impl Core {
                 totals.bytes,
                 totals.files,
             );
-            self.commit(&stored, &picks, &mut job, &inert, retry)
+            self.commit(&stored, &picks, &mut job, &inert, retry, author)
         });
         match result {
             Ok(outcome) => Ok(outcome),
@@ -182,7 +189,8 @@ impl Core {
         Ok(target.inert)
     }
 
-    /// Guard B: the same Paks, fresh re-checks, one all-or-none batch, then meta and Trash.
+    /// Guard B: the same Paks, fresh re-checks, one all-or-none batch, then meta, Trash and the
+    /// author.
     fn commit(
         &self,
         stored: &StoredInspection,
@@ -190,6 +198,7 @@ impl Core {
         job: &mut Job,
         inert: &[Vec<PathBuf>],
         retry: RetryMode,
+        author: Option<&str>,
     ) -> Result<InstallOutcome, CoreError> {
         let input = self.mods_scan_input()?;
         if input.paks != job.paks {
@@ -208,7 +217,12 @@ impl Core {
             return Err(blocked(InstallBlock::TargetChanged).into());
         }
         check_targets(content, &roots, picks)?;
+        let meta = self.mods.meta().load();
+        let item_dir = guard.scope().item_dir().map(Path::to_path_buf);
+        let items = ItemContext::read(item_dir, &meta.meta, content);
         let mut ops = Vec::new();
+        let mut item_ops = Vec::new();
+        let mut item_trash = Vec::new();
         let mut asides = Vec::new();
         for (((pick, staging), inert), root) in
             picks.iter().zip(&job.staging).zip(inert).zip(&job.roots)
@@ -221,7 +235,25 @@ impl Core {
                 aside,
             } = pick_ops(staging, inert, &target, old.map(|row| (row, &input)))?;
             ops.extend(pick_ops);
+            let part = pick_items(
+                &items,
+                &pick.stored.items,
+                old.zip(aside.as_deref()),
+                &target,
+                pick.candidate.payload > 0,
+                pick.replace_items,
+            )?;
+            item_ops.extend(part.ops);
+            item_trash.extend(part.trash);
             asides.push(aside.zip(old.map(|row| row.key.clone())));
+        }
+        if !(item_ops.is_empty() && item_trash.is_empty()) && self.game_running_now() {
+            return Err(ModsError::GameRunningItems.into());
+        }
+        // Item moves run after every folder op: their mod side lies below a renamed folder.
+        ops.extend(item_ops);
+        if !item_trash.is_empty() {
+            guard.trash_item_files(&self.trash_env, &item_trash, chrono::Local::now())?;
         }
         guard.rename_batch_replacing(&ops, &self.batch_options(INSTALL_LABEL, retry))?;
         for dir in std::mem::take(&mut job.staging) {
@@ -229,8 +261,12 @@ impl Core {
                 log::warn!("dropping a staging entry after the commit failed: {error}");
             }
         }
-        let installed = self.after_commit(&guard, stored, picks, &asides, &job.roots);
-        let refreshed = self.final_refresh(&input)?;
+        let mut installed = self.after_commit(&guard, stored, picks, &asides, &job.roots);
+        let mut refreshed = self.final_refresh(&input)?;
+        if let Some(author) = author {
+            refreshed =
+                self.save_install_author(&guard, &input, author, &mut installed, refreshed)?;
+        }
         let installed = installed
             .into_iter()
             .map(|mut item| {
@@ -267,7 +303,7 @@ impl Core {
             .collect();
         let source = stored.inspection.source_name.clone();
         let meta = self.mods.meta().update(guard, |meta| {
-            for (key, aside) in keys.iter().zip(asides) {
+            for ((key, aside), pick) in keys.iter().zip(asides).zip(picks) {
                 if let Some((_, old_key)) = aside
                     && old_key != key
                 {
@@ -277,6 +313,7 @@ impl Core {
                 entry.added = Some(now.clone());
                 entry.source = Some(source.clone());
                 entry.disabled = None;
+                entry.tkmods.clone_from(&pick.stored.items);
             }
         });
         if let Err(error) = meta {
@@ -295,8 +332,23 @@ impl Core {
                 replaced: aside
                     .as_ref()
                     .map(|(folder, _)| trash_aside(guard, &self.trash_env, folder)),
+                author: None,
+                items: count(pick.stored.items.len()),
             })
             .collect()
+    }
+
+    /// Item files go out with a new mod or come home with a replaced one.
+    fn picks_move_items(&self, picks: &[Pick<'_>]) -> bool {
+        let meta = self.mods.meta().load();
+        picks.iter().any(|pick| {
+            !pick.stored.items.is_empty()
+                || pick
+                    .candidate
+                    .existing
+                    .as_ref()
+                    .is_some_and(|existing| !meta.meta.item_files(&existing.key).is_empty())
+        })
     }
 
     /// Discards what is left of the staging folders under a fresh guard on the job's own scope

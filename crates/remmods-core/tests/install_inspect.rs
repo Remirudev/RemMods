@@ -309,6 +309,7 @@ fn unknown_inspection_is_refused() {
             clashes: Vec::new(),
             auto_fix: false,
             apply_while_running: false,
+            author: String::new(),
         },
         &|_| {},
     );

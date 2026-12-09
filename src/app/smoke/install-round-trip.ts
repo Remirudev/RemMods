@@ -54,10 +54,11 @@ export async function runInstallRoundTrip(start: ModsSnapshot): Promise<string[]
     const outcome = await ipc.installStart(
       {
         inspection: inspection.id,
-        picks: [{ id: candidate.id, replace: false }],
+        picks: [{ id: candidate.id, replace: false, replaceItems: false }],
         clashes: [],
         autoFix: true,
         applyWhileRunning: false,
+        author: '',
       },
       channel,
     )

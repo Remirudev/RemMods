@@ -55,6 +55,8 @@ export const errors: LocaleShape<typeof en> = {
     launchFailed:
       'RemMods konnte steam://rungameid/1778820 nicht an Steam übergeben. Starte das Spiel über Steam; Details stehen im Log.',
     gameRunning: 'TEKKEN 8 läuft.',
+    gameRunningItems:
+      'TEKKEN 8 läuft. Item-Dateien (.tkmod) werden nur bei geschlossenem Spiel verschoben. Schließe das Spiel und versuche es erneut.',
     targetExists: 'Eine Datei mit dem neuen Namen existiert bereits. Nichts wurde geändert.',
     outOfScope: 'RemMods ändert nur Dateien in den Mod-Ordnern.',
     batchFailed:
@@ -134,6 +136,7 @@ export const errors: LocaleShape<typeof en> = {
     ambiguous:
       'Mehrere installierte Mods passen zum Namen. Kläre das zuerst im Reiter „Reparieren“.',
     targetChanged: 'Die Mod-Ordner haben sich während der Vorbereitung geändert.',
+    itemsNotConfirmed: 'Das Ersetzen der Item-Dateien im Item-Ordner wurde nicht bestätigt.',
   },
   skins: {
     skinsUnavailable: 'Die Skin-Speicherstände des Spiels wurden nicht gefunden.',

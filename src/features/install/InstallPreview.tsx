@@ -1,6 +1,7 @@
 import { Alert, Badge, Button, Group, Loader, Stack, Switch, Text } from '@mantine/core'
 import { useTranslation } from 'react-i18next'
 import { formatSize } from '../../shared/format-size'
+import { AuthorField } from './AuthorField'
 import { CandidateList } from './CandidateList'
 import { CaseClashPicker } from './CaseClashPicker'
 import { EncodingSelect } from './EncodingSelect'
@@ -37,6 +38,7 @@ export function InstallPreview({ flow, inspection, choices, onClose }: InstallPr
         </Text>
       </Stack>
       {flow.notice && <Alert color="yellow">{t(($) => $.notices[flow.notice ?? 'stale'])}</Alert>}
+      <AuthorField value={flow.author} onChange={flow.setAuthor} />
       <RootSelect
         inspection={inspection}
         value={inspection.root}
@@ -50,6 +52,7 @@ export function InstallPreview({ flow, inspection, choices, onClose }: InstallPr
         <CandidateList
           inspection={inspection}
           choices={choices}
+          typedNames={flow.typedNames}
           onChoices={flow.setChoices}
           onName={flow.setName}
         />

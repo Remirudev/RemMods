@@ -11,7 +11,7 @@ use super::error::ProfileError;
 use super::model::{
     LastApplied, Profile, ProfileMode, ProfileSource, ProfilesFile, SNAPSHOT_KEEP, now_rfc3339,
 };
-use crate::mods::{ModRow, ScanContent, ScanInput, plan_rows};
+use crate::mods::{ModRow, ModsError, ScanContent, ScanInput, plan_rows};
 use crate::safe_fs::WriteGuard;
 use crate::skins::LinkedSkins;
 use crate::{Core, CoreError};
@@ -48,13 +48,22 @@ impl Core {
         content: &ScanContent,
         request: &ApplyRequest,
     ) -> Result<Applied, CoreError> {
-        let retry = self.running_retry(request.apply_while_running)?;
         let loaded = self.profiles.load();
         let profile = switched_profile(&loaded.file, &request.profile_ids)?;
         let diff = diff_switch(&profile, content, request.direction);
         if diff.fingerprint != request.fingerprint {
             return Err(ProfileError::DiffChanged.into());
         }
+        // Planned before the snapshot: moving item files is refused while the game runs.
+        let (enable_rows, disable_rows) = changed_rows(&diff, content);
+        let meta = self.mods.meta().load();
+        let item_dir = guard.scope().item_dir();
+        let disable = plan_rows(&disable_rows, input, &meta.meta, false, item_dir)?;
+        let enable = plan_rows(&enable_rows, input, &meta.meta, true, item_dir)?;
+        if disable.item_moves + enable.item_moves > 0 && self.game_running_now() {
+            return Err(ModsError::GameRunningItems.into());
+        }
+        let retry = self.running_retry(request.apply_while_running)?;
         let switching_on = request.direction == ApplyDirection::On;
         let skin_sets = if switching_on {
             linked_sets(&loaded.file, &request.profile_ids)
@@ -86,10 +95,6 @@ impl Core {
                 skins_before.as_deref(),
             ))
         })?;
-        let (enable_rows, disable_rows) = changed_rows(&diff, content);
-        let meta = self.mods.meta().load();
-        let disable = plan_rows(&disable_rows, input, &meta.meta, false)?;
-        let enable = plan_rows(&enable_rows, input, &meta.meta, true)?;
         let mut ops = disable.ops;
         ops.extend(enable.ops);
         let mut records = disable.records;

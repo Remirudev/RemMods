@@ -1,41 +1,27 @@
 import { Badge, Checkbox, Group, Paper, Radio, Stack, Switch, Text, TextInput } from '@mantine/core'
-import { useDebouncedCallback } from '@mantine/hooks'
-import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isNameIssue } from '../../lib/i18n/error-messages'
 import { formatSize } from '../../shared/format-size'
+import { ItemFileList } from './ItemFileList'
 import classes from './install.module.css'
 import type { CandidateRowProps } from './types'
 
-const NAME_EDIT_DELAY_MS = 300
-
 export function CandidateRow({
   candidate,
+  value,
   root,
   inVariantGroup,
   chosen,
   replace,
+  replaceItems,
   autoFix,
   onToggle,
   onReplace,
+  onReplaceItems,
   onName,
 }: CandidateRowProps) {
   const { t, i18n } = useTranslation('install')
   const { t: tMods } = useTranslation('mods')
-  const [value, setValue] = useState(candidate.name)
-  const sent = useRef(candidate.name)
-  const sendName = useDebouncedCallback((name: string) => {
-    sent.current = name
-    onName(name)
-  }, NAME_EDIT_DELAY_MS)
-
-  // A name that did not come from this box (another root or encoding) replaces the text.
-  useEffect(() => {
-    if (candidate.name === sent.current) return
-    sent.current = candidate.name
-    setValue(candidate.name)
-  }, [candidate.name])
-
   const label = t(($) => $.row.installLabel, { name: candidate.name })
   const existing = candidate.existing
   const issue = candidate.nameIssue
@@ -49,23 +35,21 @@ export function CandidateRow({
       data-testid="candidate"
     >
       <Stack gap={6}>
-        <Group wrap="nowrap" align="flex-start" gap="sm">
+        <Group wrap="nowrap" align="flex-end" gap="sm">
           {inVariantGroup ? (
-            <Radio value={String(candidate.id)} aria-label={label} mt={8} />
+            <Radio value={String(candidate.id)} aria-label={label} mb={8} />
           ) : (
-            <Checkbox checked={chosen} onChange={onToggle} aria-label={label} mt={8} />
+            <Checkbox checked={chosen} onChange={onToggle} aria-label={label} mb={8} />
           )}
           <TextInput
             flex={1}
+            label={t(($) => $.candidates.name)}
             value={value}
             aria-label={t(($) => $.candidates.nameLabel, { name: candidate.name })}
-            onChange={(event) => {
-              setValue(event.currentTarget.value)
-              sendName(event.currentTarget.value)
-            }}
+            onChange={(event) => onName(event.currentTarget.value)}
           />
           {root && (
-            <Badge variant="light" tt="none" mt={8} className={classes.rootBadge}>
+            <Badge variant="light" tt="none" mb={8} className={classes.rootBadge}>
               {t(($) => $.candidates.into, { root: t(($) => $.root.options[root]) })}
             </Badge>
           )}
@@ -119,6 +103,12 @@ export function CandidateRow({
               {t(($) => $.candidates.pathTooLong)}
             </Text>
           )}
+          <ItemFileList
+            items={candidate.itemFiles}
+            chosen={chosen}
+            replace={replaceItems}
+            onReplace={onReplaceItems}
+          />
         </Stack>
       </Stack>
     </Paper>

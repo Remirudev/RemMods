@@ -1,5 +1,7 @@
 //! Batch preflight: checks every op against the disk and the scope and writes nothing. Ops may
-//! lie under an earlier op's target folder; they are mapped back to their pre-batch paths.
+//! lie under an earlier op's target folder; they are mapped back to their pre-batch paths. An op
+//! stays in one folder, except an item move: one `.tkmod` file between a mod folder and the
+//! loader's item folder, under the same name (PLAN §15).
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
@@ -40,13 +42,13 @@ pub(crate) fn preflight(
     ops: &[RenameOp],
     chains: Chains,
 ) -> Result<Planned, FsError> {
-    check_shape(ops)?;
+    check_shape(scope, ops)?;
     let before = pre_batch_forms(ops);
     check_order(&before)?;
     let mut checker = ScopeChecker::new(scope);
     for op in &before {
-        checker.check(&op.from)?;
-        checker.check(&op.to)?;
+        checker.check_rename(&op.from)?;
+        checker.check_rename(&op.to)?;
     }
     let vacated = vacated_names(&before, chains);
     let case_only = check_targets_distinct(&before, &vacated)?;
@@ -58,6 +60,7 @@ pub(crate) fn preflight(
         }
     }
     check_targets_free(&before, &case_only, &vacated)?;
+    check_same_mount(&before)?;
     for (op, original) in before.iter().zip(ops) {
         platform::lock_probe(&op.from, original.is_dir)
             .map_err(|error| FsError::io("probe", &op.from, error))?;
@@ -65,16 +68,55 @@ pub(crate) fn preflight(
     Ok(expand(ops, &case_only))
 }
 
-/// Same parent, real final names, no dot components.
-fn check_shape(ops: &[RenameOp]) -> Result<(), FsError> {
+/// Same parent (or an item move), real final names, no dot components.
+fn check_shape(scope: &Scope, ops: &[RenameOp]) -> Result<(), FsError> {
     let cross_folder = FsError::InvalidBatch {
         reason: "cross_folder",
     };
     for op in ops {
         let named = op.from.file_name().is_some() && op.to.file_name().is_some();
         let dotted = has_dot_component(&op.from) || has_dot_component(&op.to);
-        if !named || dotted || op.from.parent() != op.to.parent() {
+        let shaped = if op.from.parent() == op.to.parent() {
+            !scope.is_item_path(&op.from) && !scope.is_item_path(&op.to)
+        } else {
+            is_item_move(scope, op)
+        };
+        if !named || dotted || !shaped {
             return Err(cross_folder);
+        }
+    }
+    Ok(())
+}
+
+/// One file between the item folder and a folder outside it, keeping its name.
+pub(crate) fn is_item_move(scope: &Scope, op: &RenameOp) -> bool {
+    let from_item = scope.is_item_path(&op.from);
+    let to_item = scope.is_item_path(&op.to);
+    !op.is_dir && from_item != to_item && op.from.file_name() == op.to.file_name()
+}
+
+/// Item moves need both folders on one mount, checked before anything runs (Linux; elsewhere the
+/// rename itself refuses another volume and the batch rolls back).
+fn check_same_mount(before: &[Before]) -> Result<(), FsError> {
+    for op in before {
+        let (Some(from_dir), Some(to_dir)) = (op.from.parent(), op.to.parent()) else {
+            continue;
+        };
+        if from_dir == to_dir {
+            continue;
+        }
+        let (Ok(from_mount), Ok(to_mount)) = (
+            platform::mount_identity(from_dir),
+            platform::mount_identity(to_dir),
+        ) else {
+            continue;
+        };
+        if !from_mount.same_mount(&to_mount) {
+            return Err(FsError::io(
+                "item_move",
+                &op.from,
+                std::io::Error::from(std::io::ErrorKind::CrossesDevices),
+            ));
         }
     }
     Ok(())
@@ -201,8 +243,12 @@ fn check_targets_free(
             }
         };
         let target_key = fold_key(&key_text(target_name));
+        // In its own folder the source is no clash; an item move's source lies elsewhere.
+        let own_folder = op.from.parent() == Some(parent);
         let clash = listing.iter().any(|(key, name)| {
-            *key == target_key && name.as_os_str() != source_name && !vacated.contains(name)
+            *key == target_key
+                && !(own_folder && name.as_os_str() == source_name)
+                && !vacated.contains(name)
         });
         if clash {
             return Err(taken());

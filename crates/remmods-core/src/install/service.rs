@@ -51,7 +51,10 @@ pub(crate) struct StoredFile {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct StoredCandidate {
     pub(crate) id: u32,
+    /// Item files included, at the top level of the candidate folder.
     pub(crate) files: Vec<StoredFile>,
+    /// The item file names staged with `files` (PLAN §15).
+    pub(crate) items: Vec<String>,
 }
 
 #[derive(Clone, Debug)]

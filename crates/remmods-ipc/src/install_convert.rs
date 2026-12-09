@@ -6,11 +6,11 @@ use remmods_core::install as core;
 use remmods_core::mods as core_mods;
 
 use crate::install::{
-    ArchiveFormat, CandidatePick, CaseClash, ClashPick, ExistingMatch, ExistingRelation,
-    InspectRequest, Inspection, InstallBlock, InstallCandidate, InstallIssue, InstallIssueCode,
-    InstallOutcome, InstallPhase, InstallProgress, InstalledMod, IssueSeverity, KeptReason,
-    NameEncoding, NameOverride, ReplacedOld, RootReason, SourceKind, SourceReject, StartRequest,
-    VariantGroup,
+    ArchiveFormat, AuthorOutcome, CandidatePick, CaseClash, ClashPick, ExistingMatch,
+    ExistingRelation, InspectRequest, Inspection, InstallBlock, InstallCandidate, InstallIssue,
+    InstallIssueCode, InstallOutcome, InstallPhase, InstallProgress, InstalledMod, IssueSeverity,
+    ItemFile, ItemFileState, KeptReason, NameEncoding, NameOverride, ReplacedOld, RootReason,
+    SourceKind, SourceReject, StartRequest, VariantGroup,
 };
 use crate::mods::{ModsSnapshot, RootKind, bytes};
 
@@ -137,6 +137,33 @@ impl From<core::IssueCode> for InstallIssueCode {
             C::Replaces => Self::Replaces,
             C::NoSpace => Self::NoSpace,
             C::EmptyDirs => Self::EmptyDirs,
+            C::ItemFolderMissing => Self::ItemFolderMissing,
+            C::ItemFileForeign => Self::ItemFileForeign,
+            C::ItemFileOwned => Self::ItemFileOwned,
+            C::ItemFilesUnassigned => Self::ItemFilesUnassigned,
+            C::ItemFileDuplicate => Self::ItemFileDuplicate,
+        }
+    }
+}
+
+impl From<core::ItemFileState> for ItemFileState {
+    fn from(state: core::ItemFileState) -> Self {
+        match state {
+            core::ItemFileState::New => Self::New,
+            core::ItemFileState::Replaces => Self::Replaces,
+            core::ItemFileState::Foreign => Self::Foreign,
+            core::ItemFileState::Owned => Self::Owned,
+            core::ItemFileState::NoFolder => Self::NoFolder,
+        }
+    }
+}
+
+impl From<&core::ItemFile> for ItemFile {
+    fn from(item: &core::ItemFile) -> Self {
+        Self {
+            name: item.name.clone(),
+            state: item.state.into(),
+            owner: item.owner.clone(),
         }
     }
 }
@@ -200,6 +227,7 @@ impl From<&core::Candidate> for InstallCandidate {
                 .map(RootKind::from)
                 .collect(),
             path_too_long: candidate.path_too_long,
+            item_files: candidate.item_files.iter().map(ItemFile::from).collect(),
         }
     }
 }
@@ -286,6 +314,7 @@ impl From<&StartRequest> for core::StartRequest {
                 .map(|pick: &CandidatePick| core::CandidatePick {
                     id: pick.id,
                     replace: pick.replace,
+                    replace_items: pick.replace_items,
                 })
                 .collect(),
             clashes: request
@@ -298,6 +327,7 @@ impl From<&StartRequest> for core::StartRequest {
                 .collect(),
             auto_fix: request.auto_fix,
             apply_while_running: request.apply_while_running,
+            author: request.author.clone(),
         }
     }
 }
@@ -339,6 +369,15 @@ impl From<core::ReplacedOld> for ReplacedOld {
     }
 }
 
+impl From<core::AuthorOutcome> for AuthorOutcome {
+    fn from(outcome: core::AuthorOutcome) -> Self {
+        match outcome {
+            core::AuthorOutcome::Saved => Self::Saved,
+            core::AuthorOutcome::Failed => Self::Failed,
+        }
+    }
+}
+
 impl From<&core::InstalledMod> for InstalledMod {
     fn from(installed: &core::InstalledMod) -> Self {
         Self {
@@ -350,6 +389,8 @@ impl From<&core::InstalledMod> for InstalledMod {
             rel: installed.rel.clone(),
             files: installed.files,
             replaced: installed.replaced.map(ReplacedOld::from),
+            author: installed.author.map(AuthorOutcome::from),
+            items: installed.items,
         }
     }
 }
@@ -375,6 +416,7 @@ impl From<core::InstallBlock> for InstallBlock {
             core::InstallBlock::ReplaceMismatch => Self::ReplaceMismatch,
             core::InstallBlock::Ambiguous => Self::Ambiguous,
             core::InstallBlock::TargetChanged => Self::TargetChanged,
+            core::InstallBlock::ItemsNotConfirmed => Self::ItemsNotConfirmed,
         }
     }
 }

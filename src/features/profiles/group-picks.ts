@@ -1,5 +1,5 @@
 import type { ModRow, Profile, ProfileEntryDto } from '../../lib/ipc/types'
-import { keyName } from './diff-groups'
+import { keyName } from '../../shared/mod-key'
 import type { ModPick, PickCounts, PickItem, Picks } from './types'
 
 // The profile code's "on" (core `wants_disable`): enabled, partly enabled, or a LogicMods folder

@@ -12,6 +12,7 @@ const KNOWN_KINDS: Record<AppError['kind'], true> = {
   launchFailed: true,
   revealFailed: true,
   gameRunning: true,
+  gameRunningItems: true,
   targetExists: true,
   outOfScope: true,
   toggleBlocked: true,

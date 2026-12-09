@@ -3,6 +3,16 @@ import { useTranslation } from 'react-i18next'
 import type { InstalledMod } from '../../lib/ipc/types'
 import type { InstallResultProps } from './types'
 
+function AuthorNote({ mod }: { mod: InstalledMod }) {
+  const { t } = useTranslation('install')
+  if (mod.author !== 'failed') return null
+  return (
+    <Text size="xs" c="yellow">
+      {t(($) => $.result.authorFailed)}
+    </Text>
+  )
+}
+
 function ReplacedNote({ mod }: { mod: InstalledMod }) {
   const { t } = useTranslation('install')
   if (!mod.replaced) return null
@@ -36,7 +46,13 @@ export function InstallResult({ outcome, remaining, onClose, onStop }: InstallRe
                 {t(($) => $.result.files, { count: mod.files })}
               </Text>
             </Group>
+            {mod.items > 0 && (
+              <Text size="xs" c="var(--qc-text-2)">
+                {t(($) => $.result.items, { count: mod.items })}
+              </Text>
+            )}
             <ReplacedNote mod={mod} />
+            <AuthorNote mod={mod} />
           </Stack>
         </Paper>
       ))}

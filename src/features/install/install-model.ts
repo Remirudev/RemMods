@@ -3,14 +3,18 @@ import type {
   InspectRequest,
   InstallCandidate,
   InstallSourceRef,
+  ItemFile,
   RootKind,
   StartRequest,
 } from '../../lib/ipc/types'
 import type { QueuedSource } from '../../shared/types'
 import { hasIssue } from './install-issues'
-import type { InspectOptions, InstallChoices, StartBlocker } from './types'
+import type { InspectOptions, InstallChoices, StartBlocker, TypedNames } from './types'
 
 export const DEFAULT_OPTIONS: InspectOptions = { encoding: 'auto', root: null, names: [] }
+
+// Core's limit for a modinfo.json field (MODINFO_FIELD_MAX_CHARS).
+export const AUTHOR_MAX_CHARS = 10_000
 
 function without(ids: readonly number[], removed: readonly number[]): number[] {
   return ids.filter((id) => !removed.includes(id))
@@ -20,12 +24,18 @@ function candidateById(inspection: Inspection, id: number): InstallCandidate | u
   return inspection.candidates.find((candidate) => candidate.id === id)
 }
 
+// A same-name item file RemMods did not install: it goes to the Trash only when the user says so.
+export function hasForeignItems(items: readonly ItemFile[]): boolean {
+  return items.some((item) => item.state === 'foreign')
+}
+
 // The backend preselects one candidate per variant group and every separate mod. Replacing an
-// installed mod and resolving a case clash are always the user's decision.
+// installed mod or item files and resolving a case clash are always the user's decision.
 export function initialChoices(inspection: Inspection): InstallChoices {
   return {
     selected: inspection.candidates.filter((candidate) => candidate.selected).map((c) => c.id),
     replace: [],
+    replaceItems: [],
     clashKeeps: {},
     autoFix: true,
   }
@@ -46,6 +56,10 @@ export function carryChoices(previous: InstallChoices, inspection: Inspection): 
     replace: previous.replace.filter(
       (id) => selected.includes(id) && (candidateById(inspection, id)?.existing ?? null) !== null,
     ),
+    replaceItems: previous.replaceItems.filter(
+      (id) =>
+        selected.includes(id) && hasForeignItems(candidateById(inspection, id)?.itemFiles ?? []),
+    ),
     clashKeeps,
     autoFix: previous.autoFix,
   }
@@ -57,6 +71,7 @@ export function toggleCandidate(choices: InstallChoices, id: number): InstallCho
       ...choices,
       selected: without(choices.selected, [id]),
       replace: without(choices.replace, [id]),
+      replaceItems: without(choices.replaceItems, [id]),
     }
   }
   return { ...choices, selected: [...choices.selected, id] }
@@ -74,12 +89,22 @@ export function pickVariant(
     ...choices,
     selected: [...without(choices.selected, others).filter((other) => other !== id), id],
     replace: without(choices.replace, others),
+    replaceItems: without(choices.replaceItems, others),
   }
 }
 
 export function setReplace(choices: InstallChoices, id: number, replace: boolean): InstallChoices {
   const rest = without(choices.replace, [id])
   return { ...choices, replace: replace ? [...rest, id] : rest }
+}
+
+export function setReplaceItems(
+  choices: InstallChoices,
+  id: number,
+  replace: boolean,
+): InstallChoices {
+  const rest = without(choices.replaceItems, [id])
+  return { ...choices, replaceItems: replace ? [...rest, id] : rest }
 }
 
 export function keepClashPath(
@@ -123,12 +148,21 @@ export function startBlockers(inspection: Inspection, choices: InstallChoices): 
   }
   if (!choices.autoFix && needsAutoFix(inspection)) blockers.push('invalidNames')
   if (hasIssue(inspection.issues, 'noSpace')) blockers.push('noSpace')
+  if (
+    selected.some(
+      (candidate) =>
+        hasForeignItems(candidate.itemFiles) && !choices.replaceItems.includes(candidate.id),
+    )
+  ) {
+    blockers.push('itemsNotConfirmed')
+  }
   return blockers
 }
 
 export function buildStartRequest(
   inspection: Inspection,
   choices: InstallChoices,
+  author: string,
   applyWhileRunning = false,
 ): StartRequest {
   return {
@@ -136,12 +170,15 @@ export function buildStartRequest(
     picks: selectedCandidates(inspection, choices).map((candidate) => ({
       id: candidate.id,
       replace: candidate.existing !== null && choices.replace.includes(candidate.id),
+      replaceItems:
+        hasForeignItems(candidate.itemFiles) && choices.replaceItems.includes(candidate.id),
     })),
     clashes: inspection.clashes
       .filter((clash) => choices.clashKeeps[clash.id] !== undefined)
       .map((clash) => ({ id: clash.id, keep: choices.clashKeeps[clash.id] ?? 0 })),
     autoFix: choices.autoFix,
     applyWhileRunning,
+    author: author.trim(),
   }
 }
 
@@ -163,6 +200,15 @@ export function toInspectRequest(source: QueuedSource, options: InspectOptions):
 export function withName(options: InspectOptions, id: number, name: string): InspectOptions {
   const rest = options.names.filter((entry) => entry.id !== id)
   return { ...options, names: name === '' ? rest : [...rest, { id, name }] }
+}
+
+// The name boxes as typed, over the names already asked for; an emptied box asks for the
+// proposed name again.
+export function withTypedNames(options: InspectOptions, typed: TypedNames): InspectOptions {
+  return Object.entries(typed).reduce(
+    (next, [id, name]) => withName(next, Number(id), name),
+    options,
+  )
 }
 
 // The archive names more than one mod folder: each part goes where the archive puts it.

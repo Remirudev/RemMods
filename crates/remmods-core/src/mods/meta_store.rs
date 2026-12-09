@@ -65,6 +65,22 @@ impl ModMeta {
         self.mods.remove(key);
     }
 
+    /// The item files RemMods installed for `key` (PLAN §15).
+    pub fn item_files(&self, key: &str) -> &[String] {
+        self.mods
+            .get(key)
+            .map_or(&[], |entry| entry.tkmods.as_slice())
+    }
+
+    /// Sets the item files of `key`; an entry left with no fields is removed.
+    pub fn set_item_files(&mut self, key: &str, names: Vec<String>) {
+        let entry = self.mods.entry(key.to_owned()).or_default();
+        entry.tkmods = names;
+        if entry.is_empty() {
+            self.mods.remove(key);
+        }
+    }
+
     pub fn picture(&self, key: &str) -> Option<&str> {
         self.mods.get(key)?.picture.as_deref()
     }
@@ -93,6 +109,9 @@ pub struct ModMetaEntry {
     /// The owner's own picture: an id in the assets folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<String>,
+    /// The loader's item files (`.tkmod` names) RemMods installed for this mod (PLAN §15).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tkmods: Vec<String>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -103,6 +122,7 @@ impl ModMetaEntry {
             && self.added.is_none()
             && self.source.is_none()
             && self.picture.is_none()
+            && self.tkmods.is_empty()
             && self.extra.is_empty()
     }
 }

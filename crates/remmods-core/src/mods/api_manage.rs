@@ -41,10 +41,18 @@ impl Core {
         let ((key, items, kind), refreshed) = self.run_managed(|guard, input, content| {
             let managed = resolve_managed(content, &request.target)?;
             managed.check(ManageAction::Trash)?;
+            let meta = self.mods.meta().load();
+            let out = self.items_to_bring_home(guard, &meta.meta, &managed, input)?;
             self.running_retry(request.apply_while_running)?;
             let fault = self.take_batch_fault();
-            let (count, kind) =
-                trash_managed(guard, &self.trash_env, input, &managed, fault.as_ref())?;
+            let (count, kind) = trash_managed(
+                guard,
+                &self.trash_env,
+                input,
+                &managed,
+                fault.as_ref(),
+                &out,
+            )?;
             Ok((managed.key().to_owned(), count, kind))
         })?;
         Ok(TrashOutcome {

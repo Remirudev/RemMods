@@ -11,6 +11,8 @@ pub enum InstallBlock {
     VariantConflict,
     ReplaceNotConfirmed,
     ReplaceMismatch,
+    /// Same-name item files RemMods did not install, and Replace items is off.
+    ItemsNotConfirmed,
     Ambiguous,
     TargetChanged,
 }

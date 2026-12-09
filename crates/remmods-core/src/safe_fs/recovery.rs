@@ -119,8 +119,8 @@ fn decode_in_scope(scope: &Scope, entry: &Entry) -> Option<(Vec<RenameRecord>, V
             OpRecord::Rename { is_dir, from, to } => {
                 let from = from.decode()?;
                 let to = to.decode()?;
-                checker.check(&from).ok()?;
-                checker.check(&to).ok()?;
+                checker.check_rename(&from).ok()?;
+                checker.check_rename(&to).ok()?;
                 renames.push(RenameRecord {
                     from,
                     to,

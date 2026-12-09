@@ -94,10 +94,14 @@ impl Core {
             Choice::DisableAll => select_disable_all(content),
         };
         let meta = self.mods.meta().load();
-        let plan = plan_rows(&selection.rows, input, &meta.meta, enable)?;
+        let item_dir = guard.scope().item_dir();
+        let plan = plan_rows(&selection.rows, input, &meta.meta, enable, item_dir)?;
         if !plan.ops.is_empty() {
             guard.preflight(&plan.ops)?;
             let running = self.game_running_now();
+            if running && plan.item_moves > 0 {
+                return Err(ModsError::GameRunningItems.into());
+            }
             if running && !apply_while_running {
                 return Err(ModsError::GameRunning.into());
             }

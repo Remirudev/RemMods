@@ -42,11 +42,12 @@ pub use game::{
 };
 pub use graphics::{GraphicsMode, GraphicsState, GraphicsStep};
 pub use install::{
-    ArchiveFormat, ArchiveProblem, CandidatePick, CaseClash, ClashPick, DropPhase, ExistingMatch,
-    ExistingRelation, InspectRequest, Inspection, InstallBlock, InstallCandidate, InstallIssue,
-    InstallIssueCode, InstallOutcome, InstallPhase, InstallProgress, InstallSourceRef,
-    InstalledMod, IssueSeverity, KeptReason, NameEncoding, NameOverride, PickedSource,
-    RejectedSource, ReplacedOld, RootReason, SourceKind, SourceReject, StartRequest, VariantGroup,
+    ArchiveFormat, ArchiveProblem, AuthorOutcome, CandidatePick, CaseClash, ClashPick, DropPhase,
+    ExistingMatch, ExistingRelation, InspectRequest, Inspection, InstallBlock, InstallCandidate,
+    InstallIssue, InstallIssueCode, InstallOutcome, InstallPhase, InstallProgress,
+    InstallSourceRef, InstalledMod, IssueSeverity, ItemFile, ItemFileState, KeptReason,
+    NameEncoding, NameOverride, PickedSource, RejectedSource, ReplacedOld, RootReason, SourceKind,
+    SourceReject, StartRequest, VariantGroup,
 };
 pub use manage::{
     DeleteOutcome, DeletePrepared, DeleteRequest, ManageAction, ManageBlock, MetadataRequest,
