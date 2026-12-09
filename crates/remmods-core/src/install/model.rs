@@ -86,6 +86,16 @@ pub enum IssueCode {
     Replaces,
     NoSpace,
     EmptyDirs,
+    /// No item folder (no TKData Mod Loader): the item files are not installed.
+    ItemFolderMissing,
+    /// A same-name file RemMods did not install is in the item folder.
+    ItemFileForeign,
+    /// Another mod owns an item file of that name.
+    ItemFileOwned,
+    /// Item files outside the mod folders of an archive with several mods: not installed.
+    ItemFilesUnassigned,
+    /// Two item files with one name (case ignored).
+    ItemFileDuplicate,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +122,29 @@ pub struct ExistingMatch {
     pub ambiguous: bool,
 }
 
+/// What one of a candidate's item files meets in the loader's item folder (PLAN §15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemFileState {
+    New,
+    /// The mod this candidate replaces owns it; the two swap.
+    Replaces,
+    /// A same-name file RemMods did not install; it goes to the Trash only with Replace items.
+    Foreign,
+    /// Another mod owns that name: the install is blocked.
+    Owned,
+    /// No item folder: not installed.
+    NoFolder,
+}
+
+/// One of the loader's item files (`.tkmod`) a candidate ships.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemFile {
+    pub name: String,
+    pub state: ItemFileState,
+    /// The owning mod's key when `Owned`.
+    pub owner: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Candidate {
     /// Stable for the same source + encoding + root.
@@ -133,6 +166,8 @@ pub struct Candidate {
     pub existing: Option<ExistingMatch>,
     pub also_in: Vec<RootKind>,
     pub path_too_long: bool,
+    /// The item files this candidate installs into the loader's item folder.
+    pub item_files: Vec<ItemFile>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -179,6 +214,8 @@ pub struct Inspection {
 pub struct CandidatePick {
     pub id: u32,
     pub replace: bool,
+    /// Same-name item files RemMods did not install go to the Trash (PLAN §15).
+    pub replace_items: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -194,6 +231,9 @@ pub struct StartRequest {
     pub clashes: Vec<ClashPick>,
     pub auto_fix: bool,
     pub apply_while_running: bool,
+    /// Written into each installed mod's `modinfo.json` after the commit (PLAN §15); blank =
+    /// none, and nothing is written.
+    pub author: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -225,6 +265,14 @@ pub enum ReplacedOld {
     KeptInRepair { reason: KeptReason },
 }
 
+/// The author asked for at install time, per installed mod.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuthorOutcome {
+    Saved,
+    /// The mod is installed; only its `modinfo.json` could not be written.
+    Failed,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InstalledMod {
     pub key: String,
@@ -232,6 +280,10 @@ pub struct InstalledMod {
     pub rel: String,
     pub files: u32,
     pub replaced: Option<ReplacedOld>,
+    /// `None` when no author was given.
+    pub author: Option<AuthorOutcome>,
+    /// Item files installed with the mod.
+    pub items: u32,
 }
 
 #[derive(Clone, Debug)]

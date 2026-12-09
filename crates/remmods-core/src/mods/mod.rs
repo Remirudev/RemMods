@@ -12,11 +12,13 @@ mod delete_token;
 mod details;
 mod error;
 mod issues;
+mod item_files;
 mod listing;
 pub(crate) mod manage_target;
 mod meta_store;
 mod metadata;
 mod model;
+mod modinfo_save;
 mod modinfo_write;
 mod modref;
 pub(crate) mod path_length;
@@ -44,6 +46,8 @@ pub use delete_token::DeleteTokens;
 pub use details::{read_details, resolve_ref, shell_form};
 pub use error::ModsError;
 pub use issues::{ModIssue, NameProblem};
+pub(crate) use item_files::{FileNames, bring_home_ops, locate, owners};
+pub use item_files::{ItemPlace, OwnedItem};
 pub use manage_target::{ManageAction, ManageBlock, ManagedKind, ModTarget, manage_block};
 pub use meta_store::{
     DisableRecord, LoadedMeta, MOD_META_FILE, MOD_META_VERSION, ModMeta, ModMetaEntry, ModMetaStore,
@@ -55,6 +59,7 @@ pub use model::{
     PayloadKind, RootInfo, RootKind, ScanContent, ScanInput, ScanOutput, ScanProblem, ScanSnapshot,
     ScanStats, ToggleBlock, UnmanagedEntry, UnmanagedKind,
 };
+pub(crate) use modinfo_save::{save_modinfo, with_author};
 pub use modinfo_write::{
     MODINFO_FIELD_MAX_CHARS, MetadataRequest, ModInfoEdit, escape_json_value, modinfo_json,
 };

@@ -70,6 +70,11 @@ export function describeAppError(error: AppError): ErrorDescription {
       return { title: t(($) => $.titles.launchFailed), message: t(($) => $.messages.launchFailed) }
     case 'gameRunning':
       return { title: t(($) => $.titles.gameRunning), message: t(($) => $.messages.gameRunning) }
+    case 'gameRunningItems':
+      return {
+        title: t(($) => $.titles.gameRunning),
+        message: t(($) => $.messages.gameRunningItems),
+      }
     case 'targetExists':
       return { title: t(($) => $.titles.targetExists), message: t(($) => $.messages.targetExists) }
     case 'outOfScope':

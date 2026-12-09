@@ -1,5 +1,6 @@
-//! Where RemMods may mutate: the three mod roots under Paks (renames, links, removals) and its
-//! own app folders (JSON files). Every mutator checks its paths here first.
+//! Where RemMods may mutate: the three mod roots under Paks (renames, links, removals), its own
+//! app folders (JSON files) and the `.tkmod` files directly in the mod loader's item folder (item
+//! moves only, PLAN §15). Every mutator checks its paths here first.
 
 use std::collections::HashMap;
 use std::fs;
@@ -11,6 +12,12 @@ use crate::platform::{self, OsKind};
 
 /// Names of the mod roots under Paks, matched ASCII-case-insensitively.
 pub(crate) const MOD_ROOT_NAMES: [&str; 3] = ["Mods", "~mods", "LogicMods"];
+
+/// The TKData Mod Loader's item folder below `Content` (the parent of Paks); never created.
+pub const ITEM_DIR_PARTS: [&str; 3] = ["Binary", "Mods", "tkmod"];
+
+/// The extension of the loader's item files, matched ASCII-case-insensitively.
+pub const ITEM_FILE_EXTENSION: &str = "tkmod";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScopeViolation {
@@ -31,13 +38,16 @@ struct Root {
 pub struct Scope {
     mod_roots: Vec<Root>,
     app_dirs: Vec<Root>,
+    /// The loader's item folder, when it exists.
+    item_dir: Option<Root>,
     /// The Paks folder of `for_paks`; installs create missing mod roots below it.
     paks: Option<PathBuf>,
 }
 
 impl Scope {
     /// Mod roots = every child of `paks` named `Mods`, `~mods` or `LogicMods` in any ASCII case;
-    /// app dirs = `app_dirs`. Missing roots are skipped.
+    /// app dirs = `app_dirs`; the item folder = `ITEM_DIR_PARTS` below the parent of `paks`.
+    /// Missing roots and a missing item folder are skipped.
     pub fn for_paks(paks: &Path, app_dirs: &[&Path]) -> Result<Scope, FsError> {
         let listing = platform::fs_path(paks).and_then(fs::read_dir);
         let entries = match listing {
@@ -74,6 +84,38 @@ impl Scope {
             app_dirs.iter().map(PathBuf::as_path),
             None,
         ))
+    }
+
+    /// The loader's item folder for a Paks folder: `ITEM_DIR_PARTS` below its parent, each part
+    /// as spelled on disk (the exact name, else the only ASCII-case-insensitive match). None when
+    /// a part is missing or ambiguous; read-only.
+    pub fn item_dir_for(paks: &Path) -> Option<PathBuf> {
+        let mut dir = paks.parent()?.to_path_buf();
+        for part in ITEM_DIR_PARTS {
+            let name = child_named(&dir, part)?;
+            dir.push(name);
+        }
+        Some(dir)
+    }
+
+    /// The loader's item folder, when it existed as this scope was built.
+    pub fn item_dir(&self) -> Option<&Path> {
+        self.item_dir.as_ref().map(|root| root.lexical.as_path())
+    }
+
+    /// True when `path` names a `.tkmod` file directly in the item folder (it need not exist).
+    pub fn is_item_path(&self, path: &Path) -> bool {
+        ScopeChecker::new(self).is_item_path(path)
+    }
+
+    /// A rename end: a mod path (`check`), or a `.tkmod` file directly in the item folder.
+    pub fn check_rename(&self, path: &Path) -> Result<(), FsError> {
+        ScopeChecker::new(self).check_rename(path)
+    }
+
+    /// A `.tkmod` file directly in the item folder, itself no link.
+    pub fn check_item_file(&self, path: &Path) -> Result<(), FsError> {
+        ScopeChecker::new(self).check_item_file(path)
     }
 
     /// Mod paths: renames, links, removals, placeholders. App dirs do not count here.
@@ -144,6 +186,9 @@ impl Scope {
                 .filter_map(|root| existing_root(root))
                 .collect(),
             app_dirs: app_dirs.filter_map(existing_root).collect(),
+            item_dir: paks
+                .and_then(Self::item_dir_for)
+                .and_then(|dir| existing_root(&dir)),
             paks: paks.map(Path::to_path_buf),
         }
     }
@@ -172,6 +217,77 @@ impl<'a> ScopeChecker<'a> {
         let roots = &self.scope.app_dirs;
         walk(path, roots, &mut self.canonical).map_err(|reason| out_of_scope(path, reason))
     }
+
+    pub(crate) fn check_rename(&mut self, path: &Path) -> Result<(), FsError> {
+        match self.check(path) {
+            Ok(()) => Ok(()),
+            Err(error) if self.is_item_path(path) => self.check_item_file(path).map_err(|_| error),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(crate) fn check_item_file(&mut self, path: &Path) -> Result<(), FsError> {
+        if !path.is_absolute() {
+            return Err(out_of_scope(path, ScopeViolation::NotAbsolute));
+        }
+        if has_dot_component(path) {
+            return Err(out_of_scope(path, ScopeViolation::DotComponent));
+        }
+        if !self.is_item_path(path) {
+            return Err(out_of_scope(path, ScopeViolation::OutsideRoots));
+        }
+        if is_link(path) {
+            return Err(out_of_scope(path, ScopeViolation::LinkComponent));
+        }
+        Ok(())
+    }
+
+    /// Lexically in the item folder, or in the same real folder through a parent that is no link,
+    /// and named `<stem>.tkmod`.
+    pub(crate) fn is_item_path(&mut self, path: &Path) -> bool {
+        let Some(dir) = &self.scope.item_dir else {
+            return false;
+        };
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            return false;
+        };
+        if !is_item_file_name(name) {
+            return false;
+        }
+        same_lexical(parent, &dir.lexical)
+            || (!is_link(parent)
+                && canonical(parent, &mut self.canonical).is_some_and(|real| real == dir.canonical))
+    }
+}
+
+/// The entry of `dir` named `wanted`: the exact name first, else the only ASCII-case-insensitive
+/// match (Wine resolves either).
+fn child_named(dir: &Path, wanted: &str) -> Option<std::ffi::OsString> {
+    let entries = platform::fs_path(dir).and_then(fs::read_dir).ok()?;
+    let mut folded = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let bytes = name.as_encoded_bytes();
+        if bytes == wanted.as_bytes() {
+            return Some(name);
+        }
+        if bytes.eq_ignore_ascii_case(wanted.as_bytes()) {
+            folded.push(name);
+        }
+    }
+    match folded.as_slice() {
+        [only] => Some(only.clone()),
+        _ => None,
+    }
+}
+
+/// `<non-empty stem>.tkmod`, extension in any ASCII case.
+pub fn is_item_file_name(name: &std::ffi::OsStr) -> bool {
+    let bytes = name.as_encoded_bytes();
+    let extension = ITEM_FILE_EXTENSION.as_bytes();
+    bytes.len() > extension.len() + 1
+        && bytes[bytes.len() - extension.len() - 1] == b'.'
+        && bytes[bytes.len() - extension.len()..].eq_ignore_ascii_case(extension)
 }
 
 /// True when a component of `path` is exactly `.` or `..`, judged on the raw bytes because

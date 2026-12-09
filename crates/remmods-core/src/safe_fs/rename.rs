@@ -5,7 +5,9 @@ use std::fs;
 use std::path::Path;
 
 use super::FsError;
+use super::batch::RenameOp;
 use super::journal::Journal;
+use super::preflight::is_item_move;
 use super::scope::Scope;
 use crate::platform::{self, NoReplace};
 
@@ -20,7 +22,8 @@ pub enum RenameMethod {
 }
 
 /// Scope-checked rename that never replaces. `journal` (entry id) records a placeholder folder
-/// before it is created, so recovery can tell it from a mod folder.
+/// before it is created, so recovery can tell it from a mod folder. Only an item move (a `.tkmod`
+/// into or out of the loader's item folder, same name) may change the folder.
 pub(crate) fn rename_one(
     scope: &Scope,
     from: &Path,
@@ -28,11 +31,32 @@ pub(crate) fn rename_one(
     is_dir: bool,
     journal: Option<(&Journal, &str)>,
 ) -> Result<RenameMethod, FsError> {
-    scope.check(from)?;
-    scope.check(to)?;
+    scope.check_rename(from)?;
+    scope.check_rename(to)?;
+    let op = RenameOp {
+        from: from.to_path_buf(),
+        to: to.to_path_buf(),
+        is_dir,
+    };
+    let across = from.parent() != to.parent();
+    let shaped = if across {
+        is_item_move(scope, &op)
+    } else {
+        !scope.is_item_path(from) && !scope.is_item_path(to)
+    };
+    if !shaped {
+        return Err(FsError::InvalidBatch {
+            reason: "cross_folder",
+        });
+    }
     let raw_from = platform::fs_path(from).map_err(|error| FsError::io("rename", from, error))?;
     let raw_to = platform::fs_path(to).map_err(|error| FsError::io("rename", to, error))?;
-    match platform::rename_noreplace(&raw_from, &raw_to) {
+    let renamed = if across {
+        platform::rename_noreplace_across(&raw_from, &raw_to)
+    } else {
+        platform::rename_noreplace(&raw_from, &raw_to)
+    };
+    match renamed {
         Ok(NoReplace::Done) => Ok(RenameMethod::Atomic),
         Ok(NoReplace::FlagUnsupported) if is_dir => {
             if let Some((journal, entry)) = journal {

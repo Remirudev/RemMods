@@ -2,9 +2,11 @@
 //! except for listing the rows' files.
 
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use super::error::ModsError;
 use super::issues::ModIssue;
+use super::item_files::{bring_home_ops, row_items, send_out_ops};
 use super::meta_store::ModMeta;
 use super::model::{ModRow, ModState, ScanContent, ScanInput, ToggleBlock};
 use super::modref::ModRef;
@@ -48,10 +50,13 @@ pub(crate) struct Selection<'a> {
     pub unmanaged: u32,
 }
 
-/// The ops of every selected row, in row order, and the records to write after the batch.
+/// The ops of every selected row, in row order, then their item moves (after every folder op),
+/// and the records to write after the batch.
 pub(crate) struct Plan {
     pub ops: Vec<RenameOp>,
     pub records: Vec<(String, RecordChange)>,
+    /// Item files the ops move (PLAN §15): never while the game runs.
+    pub item_moves: usize,
 }
 
 /// Each distinct target needs exactly one row with its ref and key; a blocked row stops the
@@ -122,19 +127,33 @@ pub(crate) fn wants_disable(row: &ModRow) -> bool {
         || row.issues.contains(&ModIssue::LogicDisabledButLoaded)
 }
 
+/// `item_dir`: the scope's item folder. On, a row's item files at home go out; off, the ones
+/// out come home. An item file in both places or in neither stays as it is.
 pub(crate) fn plan_rows(
     rows: &[&ModRow],
     input: &ScanInput,
     meta: &ModMeta,
     enable: bool,
+    item_dir: Option<&Path>,
 ) -> Result<Plan, ModsError> {
     let mut plan = Plan {
         ops: Vec::new(),
         records: Vec::new(),
+        item_moves: 0,
     };
+    let mut item_ops = Vec::new();
     for row in rows {
         let files = list_toggle_files(row, input)?;
         let row_plan = plan_row(row, &files, enable, meta.record(&row.key))?;
+        if let Some(dir) = item_dir {
+            let home = folder_after(&row_plan.ops, &files.base);
+            let owned = row_items(meta, row, &files.base, Some(dir));
+            item_ops.extend(if enable {
+                send_out_ops(&owned, &home, dir)
+            } else {
+                bring_home_ops(&owned, dir, &home)
+            });
+        }
         plan.ops.extend(row_plan.ops);
         let write = match &row_plan.record {
             RecordChange::Keep => false,
@@ -145,5 +164,14 @@ pub(crate) fn plan_rows(
             plan.records.push((row.key.clone(), row_plan.record));
         }
     }
+    plan.item_moves = item_ops.len();
+    plan.ops.extend(item_ops);
     Ok(plan)
+}
+
+/// The mod folder once the row's own folder op (Logic on/off) ran.
+fn folder_after(ops: &[RenameOp], base: &Path) -> PathBuf {
+    ops.first()
+        .filter(|op| op.is_dir && op.from == base)
+        .map_or_else(|| base.to_path_buf(), |op| op.to.clone())
 }

@@ -12,6 +12,7 @@ use super::bulk::{
 use super::delete::delete_label;
 use super::delete_token::DeleteTokens;
 use super::manage_target::{ManageAction, ModTarget, resolve_managed};
+use super::meta_store::ModMeta;
 use super::model::{ScanContent, ScanInput};
 use super::modref::ModRef;
 use crate::safe_fs::{FaultPlan, RetryMode, WriteGuard};
@@ -53,6 +54,7 @@ impl Core {
             .consume_many(&request.token, &request.targets, Instant::now())?;
         let (rows, refreshed) = self.run_managed_bulk(|guard, input, content| {
             let retry = self.running_retry(request.apply_while_running)?;
+            let meta = self.mods.meta().load().meta;
             let mut rows = Vec::with_capacity(request.targets.len());
             let mut stopped = false;
             for target in &request.targets {
@@ -61,7 +63,8 @@ impl Core {
                     rows.push(not_run(content, target));
                     continue;
                 }
-                let row = self.delete_bulk_row(guard, input, content, target, retry, fault);
+                let row =
+                    self.delete_bulk_row(guard, (input, content, &meta), target, retry, fault);
                 stopped = matches!(&row.result, BulkRowResult::Failed(error) if is_busy_cancelled(error))
                     || self.ops.busy().cancel_requested();
                 rows.push(row);
@@ -75,8 +78,7 @@ impl Core {
     fn delete_bulk_row(
         &self,
         guard: &WriteGuard<'_>,
-        input: &ScanInput,
-        content: &ScanContent,
+        (input, content, meta): (&ScanInput, &ScanContent, &ModMeta),
         target: &ModTarget,
         retry: RetryMode,
         fault: Option<FaultPlan>,
@@ -88,8 +90,9 @@ impl Core {
         let name = display_name(&managed);
         let deleted = managed
             .check(ManageAction::Delete)
+            .and_then(|()| self.items_to_bring_home(guard, meta, &managed, input))
             .map_err(CoreError::from)
-            .and_then(|()| self.delete_row(guard, input, &managed, retry, fault));
+            .and_then(|out| self.delete_row(guard, input, &managed, (retry, fault), &out.items));
         let result = match deleted {
             Ok(leftover) => BulkRowResult::Deleted { leftover },
             Err(error) => BulkRowResult::Failed(error),

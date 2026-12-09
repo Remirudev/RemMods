@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::error::{InstallBlock, InstallError, blocked};
 use super::existing::{find_existing, foreign_entries, root_folder};
-use super::model::{Candidate, IssueCode, IssueSeverity, StartRequest};
+use super::model::{Candidate, IssueCode, IssueSeverity, ItemFileState, StartRequest};
 use super::service::{StoredCandidate, StoredInspection};
 use crate::mods::{RootKind, ScanContent, ScanInput};
 use crate::safe_fs::names::fold_key;
@@ -16,6 +16,8 @@ use crate::safe_fs::{Scope, StagingDir};
 pub(crate) struct Pick<'a> {
     pub(crate) candidate: &'a Candidate,
     pub(crate) stored: &'a StoredCandidate,
+    /// Same-name item files RemMods did not install may go to the Trash.
+    pub(crate) replace_items: bool,
 }
 
 impl Pick<'_> {
@@ -92,6 +94,14 @@ pub(crate) fn validate<'a>(
         if !names.insert((pick.root(), fold_key(pick.final_name()))) {
             return Err(blocked(InstallBlock::InvalidName));
         }
+    }
+    let mut item_names = HashSet::new();
+    let shared_item = picks
+        .iter()
+        .flat_map(|pick| &pick.stored.items)
+        .any(|name| !item_names.insert(fold_key(name)));
+    if shared_item {
+        return Err(blocked(InstallBlock::VariantConflict));
     }
     Ok((picks, dropped))
 }
@@ -175,9 +185,17 @@ fn resolve_picks<'a>(
             (None, true) => return Err(blocked(InstallBlock::ReplaceMismatch)),
             _ => {}
         }
+        let foreign = candidate
+            .item_files
+            .iter()
+            .any(|item| item.state == ItemFileState::Foreign);
+        if foreign && !pick.replace_items {
+            return Err(blocked(InstallBlock::ItemsNotConfirmed));
+        }
         picks.push(Pick {
             candidate,
             stored: files,
+            replace_items: pick.replace_items,
         });
     }
     Ok(picks)

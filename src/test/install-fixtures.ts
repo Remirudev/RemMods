@@ -28,6 +28,7 @@ export function makeCandidate(
     existing: null,
     alsoIn: [],
     pathTooLong: false,
+    itemFiles: [],
     ...overrides,
   }
 }
@@ -82,6 +83,8 @@ export function makeOutcome(
       rel: `Mods/${name}`,
       files: 2,
       replaced: null,
+      author: null,
+      items: 0,
     })),
     ...overrides,
   }

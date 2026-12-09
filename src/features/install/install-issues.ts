@@ -31,6 +31,11 @@ const CODES: Record<InstallIssueCode, true> = {
   replaces: true,
   noSpace: true,
   emptyDirs: true,
+  itemFolderMissing: true,
+  itemFileForeign: true,
+  itemFileOwned: true,
+  itemFilesUnassigned: true,
+  itemFileDuplicate: true,
 }
 
 export const ALL_ISSUE_CODES = Object.keys(CODES) as InstallIssueCode[]

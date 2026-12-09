@@ -58,7 +58,29 @@ impl WriteGuard<'_> {
         now: DateTime<Local>,
         fault: Option<&FaultPlan>,
     ) -> Result<TrashReport, FsError> {
-        let first = check_items(self.scope(), items)?;
+        self.trash_checked(env, items, now, fault, Allowed::ModPaths)
+    }
+
+    /// Moves `.tkmod` files that lie directly in the loader's item folder into the trash: only for
+    /// a same-name file RemMods did not install, after the user chose to replace it (PLAN §15).
+    pub fn trash_item_files(
+        &self,
+        env: &platform::TrashEnv,
+        items: &[PathBuf],
+        now: DateTime<Local>,
+    ) -> Result<TrashReport, FsError> {
+        self.trash_checked(env, items, now, None, Allowed::ItemFiles)
+    }
+
+    fn trash_checked(
+        &self,
+        env: &platform::TrashEnv,
+        items: &[PathBuf],
+        now: DateTime<Local>,
+        fault: Option<&FaultPlan>,
+        allowed: Allowed,
+    ) -> Result<TrashReport, FsError> {
+        let first = check_items(self.scope(), items, allowed)?;
         if let Some(named) = self.first_journaled(items)? {
             return Err(FsError::AsideJournaled { path: named });
         }
@@ -131,8 +153,19 @@ pub fn percent_encode_path(bytes: &[u8]) -> String {
     out
 }
 
+/// Which paths a trash call accepts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Allowed {
+    ModPaths,
+    ItemFiles,
+}
+
 /// Non-empty, one shared parent, each in scope and present. Returns the first item.
-fn check_items<'a>(scope: &Scope, items: &'a [PathBuf]) -> Result<&'a Path, FsError> {
+fn check_items<'a>(
+    scope: &Scope,
+    items: &'a [PathBuf],
+    allowed: Allowed,
+) -> Result<&'a Path, FsError> {
     let Some(first) = items.first() else {
         return Err(FsError::InvalidBatch {
             reason: "nothing to trash",
@@ -144,7 +177,10 @@ fn check_items<'a>(scope: &Scope, items: &'a [PathBuf]) -> Result<&'a Path, FsEr
                 reason: "trash items need one parent folder",
             });
         }
-        scope.check(item)?;
+        match allowed {
+            Allowed::ModPaths => scope.check(item)?,
+            Allowed::ItemFiles => scope.check_item_file(item)?,
+        }
         let present = platform::fs_path(item).and_then(fs::symlink_metadata);
         if present.is_err() {
             return Err(FsError::SourceMissing { path: item.clone() });

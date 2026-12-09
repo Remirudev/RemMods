@@ -10,11 +10,12 @@ use remmods_core::mods::{self as core_mods, ModRef};
 use remmods_core::platform::OsErrorClass as CoreClass;
 use remmods_core::safe_fs::names::NameIssue;
 use remmods_ipc::{
-    AppError, ArchiveProblem, CandidatePick, CaseClash, ClashPick, DropPhase, ExistingMatch,
-    ExistingRelation, InspectRequest, Inspection, InstallBlock, InstallCandidate, InstallIssue,
-    InstallIssueCode, InstallPhase, InstallProgress, InstallSourceRef, InstalledMod, IssueSeverity,
-    KeptReason, NameEncoding, NameOverride, OsErrorClass, PickedSource, RejectedSource,
-    ReplacedOld, RootKind, RootReason, SourceKind, SourceReject, StartRequest, VariantGroup,
+    AppError, ArchiveProblem, AuthorOutcome, CandidatePick, CaseClash, ClashPick, DropPhase,
+    ExistingMatch, ExistingRelation, InspectRequest, Inspection, InstallBlock, InstallCandidate,
+    InstallIssue, InstallIssueCode, InstallPhase, InstallProgress, InstallSourceRef, InstalledMod,
+    IssueSeverity, ItemFileState, KeptReason, NameEncoding, NameOverride, OsErrorClass,
+    PickedSource, RejectedSource, ReplacedOld, RootKind, RootReason, SourceKind, SourceReject,
+    StartRequest, VariantGroup,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -61,6 +62,11 @@ fn core_candidate() -> core::Candidate {
         }),
         also_in: vec![core_mods::RootKind::Logic],
         path_too_long: true,
+        item_files: vec![core::ItemFile {
+            name: "(Finemod)CombatKnit.tkmod".into(),
+            state: core::ItemFileState::Owned,
+            owner: Some("Standard:Knit".into()),
+        }],
     }
 }
 
@@ -130,7 +136,10 @@ fn i1_inspection_serializes_camel_case() {
                 "modRef": ROW_REF, "key": "Standard:CON_", "rel": "Mods/CON_",
                 "relation": "foldEqual", "ambiguous": false
             },
-            "alsoIn": ["logic"], "pathTooLong": true
+            "alsoIn": ["logic"], "pathTooLong": true,
+            "itemFiles": [
+                { "name": "(Finemod)CombatKnit.tkmod", "state": "owned", "owner": "Standard:Knit" }
+            ]
         })
     );
 }
@@ -187,14 +196,18 @@ fn i1_sources_progress_and_results_serialize_camel_case() {
         replaced: Some(core::ReplacedOld::KeptInRepair {
             reason: core::KeptReason::TrashUnavailable,
         }),
+        author: Some(core::AuthorOutcome::Failed),
+        items: 4,
     });
     assert_eq!(
         to_json(&installed),
         json!({
             "key": "Standard:Cool", "modRef": ROW_REF, "rel": "Mods/Cool", "files": 3,
-            "replaced": { "kind": "keptInRepair", "reason": "trashUnavailable" }
+            "replaced": { "kind": "keptInRepair", "reason": "trashUnavailable" },
+            "author": "failed", "items": 4
         })
     );
+    assert_eq!(to_json(&AuthorOutcome::Saved), json!("saved"));
     assert_eq!(to_json(&ReplacedOld::Trashed), json!({ "kind": "trashed" }));
     assert_eq!(to_json(&KeptReason::TrashFailed), json!("trashFailed"));
     assert_eq!(to_json(&InstallPhase::Extracting), json!("extracting"));
@@ -209,6 +222,20 @@ fn i1_enums_cover_every_core_variant() {
     assert_eq!(
         to_json(&InstallIssueCode::from(core::IssueCode::EmptyDirs)),
         json!("emptyDirs")
+    );
+    assert_eq!(
+        to_json(&InstallIssueCode::from(
+            core::IssueCode::ItemFilesUnassigned
+        )),
+        json!("itemFilesUnassigned")
+    );
+    assert_eq!(
+        to_json(&ItemFileState::from(core::ItemFileState::NoFolder)),
+        json!("noFolder")
+    );
+    assert_eq!(
+        to_json(&InstallBlock::from(core::InstallBlock::ItemsNotConfirmed)),
+        json!("itemsNotConfirmed")
     );
     assert_eq!(
         to_json(&IssueSeverity::from(core::IssueSeverity::Block)),
@@ -284,10 +311,11 @@ fn i3_source_refs_deserialize_from_the_frontend_json() {
 fn i3_start_request_deserializes_from_the_frontend_json() {
     let request: StartRequest = from_json(json!({
         "inspection": "insp-1",
-        "picks": [{ "id": 3, "replace": true }],
+        "picks": [{ "id": 3, "replace": true, "replaceItems": true }],
         "clashes": [{ "id": 2, "keep": 1 }],
         "autoFix": true,
-        "applyWhileRunning": false
+        "applyWhileRunning": false,
+        "author": "Finemod"
     }));
     assert_eq!(
         request,
@@ -295,11 +323,13 @@ fn i3_start_request_deserializes_from_the_frontend_json() {
             inspection: "insp-1".into(),
             picks: vec![CandidatePick {
                 id: 3,
-                replace: true
+                replace: true,
+                replace_items: true,
             }],
             clashes: vec![ClashPick { id: 2, keep: 1 }],
             auto_fix: true,
             apply_while_running: false,
+            author: "Finemod".into(),
         }
     );
     let core_request = core::StartRequest::from(&request);
@@ -308,7 +338,8 @@ fn i3_start_request_deserializes_from_the_frontend_json() {
         core_request.picks,
         vec![core::CandidatePick {
             id: 3,
-            replace: true
+            replace: true,
+            replace_items: true,
         }]
     );
     assert_eq!(
@@ -317,6 +348,7 @@ fn i3_start_request_deserializes_from_the_frontend_json() {
     );
     assert!(core_request.auto_fix);
     assert!(!core_request.apply_while_running);
+    assert_eq!(core_request.author, "Finemod");
 }
 
 #[test]

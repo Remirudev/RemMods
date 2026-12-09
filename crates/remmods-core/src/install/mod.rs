@@ -3,6 +3,7 @@
 
 mod api;
 mod api_start;
+mod author;
 mod candidates;
 mod commit;
 mod detect_root;
@@ -11,6 +12,7 @@ mod existing;
 mod files;
 mod inspect;
 mod issues;
+mod items;
 mod job;
 mod model;
 mod names_fix;
@@ -22,10 +24,10 @@ mod stage;
 pub use detect_root::{RootDetection, detect_root};
 pub use error::{InstallBlock, InstallError};
 pub use model::{
-    Candidate, CandidatePick, CaseClash, ClashPick, ExistingMatch, ExistingRelation,
+    AuthorOutcome, Candidate, CandidatePick, CaseClash, ClashPick, ExistingMatch, ExistingRelation,
     InspectOptions, Inspection, InstallIssue, InstallOutcome, InstallPhase, InstallProgress,
-    InstallSource, InstalledMod, IssueCode, IssueSeverity, KeptReason, NameOverride, ReplacedOld,
-    RootReason, SourceKind, SourceReject, StartRequest, VariantGroup,
+    InstallSource, InstalledMod, IssueCode, IssueSeverity, ItemFile, ItemFileState, KeptReason,
+    NameOverride, ReplacedOld, RootReason, SourceKind, SourceReject, StartRequest, VariantGroup,
 };
 pub use names_fix::fix_name;
 pub use plan::{CandidatePlan, PlanFile, PlannedCandidate, PlannedGroup, plan_candidates};

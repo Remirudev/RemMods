@@ -64,6 +64,11 @@ export const install = {
     free: '{{size}} free',
     freeUnknown: 'Free space unknown',
   },
+  author: {
+    label: 'Author',
+    hint: 'Who made the mod. It is saved with the mod and shows in the Authors filter. Leave it empty if you don’t know.',
+    placeholder: 'Who made this mod?',
+  },
   root: {
     label: 'Install into',
     options: {
@@ -95,6 +100,7 @@ export const install = {
   candidates: {
     title: 'What gets installed',
     variantHint: 'These are alternatives. Pick one.',
+    name: 'Name',
     nameLabel: 'Folder name of {{name}}',
     from: 'From {{inner}}',
     into: 'into {{root}}',
@@ -108,6 +114,18 @@ export const install = {
     ambiguous: 'Several installed mods match this name. Resolve that in Repair first.',
     alsoIn: 'A mod with this name also exists in {{roots}}.',
     pathTooLong: 'Some paths may be too long for the game.',
+    items: {
+      title_one: '{{count}} item file (.tkmod) for the TKData Mod Loader',
+      title_other: '{{count}} item files (.tkmod) for the TKData Mod Loader',
+      state: {
+        new: 'goes into the item folder',
+        replaces: 'replaces the old version',
+        foreign: 'a file with this name is already there',
+        owned: 'belongs to {{owner}}',
+        noFolder: 'not installed: no item folder',
+      },
+      replaceSwitch: 'Replace the files already there (they go to the Trash)',
+    },
   },
   fixes: {
     autoFix: 'Rename automatically',
@@ -151,6 +169,14 @@ export const install = {
     replaces: 'An installed mod is replaced. The old version goes to the Trash.',
     noSpace: 'There may not be enough free space.',
     emptyDirs: 'Empty folders are ignored: {{count}}',
+    itemFolderMissing:
+      'The game has no item folder (Binary/Mods/tkmod), so item files are not installed. Install the TKData Mod Loader first: {{count}}',
+    itemFileForeign:
+      'Item files with these names are already in the item folder, not from RemMods: {{count}}',
+    itemFileOwned: 'Item files with these names belong to another installed mod: {{count}}',
+    itemFilesUnassigned:
+      'Item files outside the mod folders are not installed, because the archive holds several mods: {{count}}',
+    itemFileDuplicate: 'Item files with the same name (case ignored): {{count}}',
   },
   blockers: {
     blocked: 'The source has problems that stop the install.',
@@ -160,10 +186,13 @@ export const install = {
     unresolvedClash: 'Choose which file to keep for each case clash.',
     invalidNames: 'Turn on automatic renaming, or rename the mods yourself.',
     noSpace: 'There is not enough free space.',
+    itemsNotConfirmed: 'Decide whether to replace the item files already in the item folder.',
   },
   notices: {
     stale: 'Things changed on disk, so the source was read again. Check the list and try again.',
     busy: 'Another install is running. Try again when it is done.',
+    gameRunningItems:
+      'TEKKEN 8 is running. Item files only move while the game is closed. Close the game and click Install again.',
   },
   running: {
     title: 'TEKKEN 8 is running',
@@ -187,6 +216,9 @@ export const install = {
     installed_other: '{{count}} mods installed',
     replacedTrashed: 'Replaced. The old version is in the Trash.',
     replacedKept: 'Replaced. The old version could not go to the Trash and is kept in Repair.',
+    authorFailed: 'The author could not be saved. Add it in the mod’s details.',
+    items_one: '{{count}} item file in the item folder',
+    items_other: '{{count}} item files in the item folder',
     files_one: '{{count}} file',
     files_other: '{{count}} files',
     cancelled: 'Cancelled. Nothing was installed.',

@@ -70,7 +70,15 @@ export async function start(
   return {
     snapshot: changed(state),
     installed: [
-      { key: row.key, modRef: row.modRef, rel: `Mods/${INSTALLED}`, files: 2, replaced: null },
+      {
+        key: row.key,
+        modRef: row.modRef,
+        rel: `Mods/${INSTALLED}`,
+        files: 2,
+        replaced: null,
+        author: null,
+        items: 0,
+      },
     ],
   }
 }

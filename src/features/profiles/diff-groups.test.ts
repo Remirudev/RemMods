@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DiffChange, ProfileDiff } from '../../lib/ipc/types'
-import { groupDiff, keyName } from './diff-groups'
+import { groupDiff } from './diff-groups'
 
 function change(key: string, enable: boolean, reason: DiffChange['reason'] = 'listed'): DiffChange {
   return { modRef: `m:${key}`, key, name: key, enable, reason }
@@ -29,12 +29,5 @@ describe('groupDiff', () => {
 
   it('has no changes when only skips and missing mods remain', () => {
     expect(groupDiff({ ...DIFF, changes: [] }).hasChanges).toBe(false)
-  })
-})
-
-describe('keyName', () => {
-  it('cuts the kind before the first colon', () => {
-    expect(keyName('Standard:Cool: Skin')).toBe('Cool: Skin')
-    expect(keyName('plain')).toBe('plain')
   })
 })

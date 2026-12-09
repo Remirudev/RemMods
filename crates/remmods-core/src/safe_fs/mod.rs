@@ -42,7 +42,7 @@ pub use gate::{OpGate, ReadGuard, WriteGuard};
 pub use journal::{JournalProblem, RecoveryReport};
 pub use lock::{AppLock, LockMode};
 pub use rename::{RenameMethod, link_unlink_noreplace, placeholder_noreplace};
-pub use scope::{Scope, ScopeViolation};
+pub use scope::{ITEM_DIR_PARTS, ITEM_FILE_EXTENSION, Scope, ScopeViolation, is_item_file_name};
 pub(crate) use scope::{is_within, resolve_existing};
 pub use skin_saves::{SKIN_SAVE_FILES, SkinSaves};
 pub use staging::{StagedFile, StagingDir};

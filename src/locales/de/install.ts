@@ -68,6 +68,11 @@ export const install: LocaleShape<typeof en> = {
     free: '{{size}} frei',
     freeUnknown: 'Freier Speicher unbekannt',
   },
+  author: {
+    label: 'Autor',
+    hint: 'Wer die Mod gemacht hat. Wird bei der Mod gespeichert und im Filter „Autoren“ gezeigt. Leer lassen, wenn du es nicht weißt.',
+    placeholder: 'Wer hat diese Mod gemacht?',
+  },
   root: {
     label: 'Installieren in',
     options: {
@@ -100,6 +105,7 @@ export const install: LocaleShape<typeof en> = {
   candidates: {
     title: 'Was installiert wird',
     variantHint: 'Das sind Alternativen. Wähle eine.',
+    name: 'Name',
     nameLabel: 'Ordnername von {{name}}',
     from: 'Aus {{inner}}',
     into: 'in {{root}}',
@@ -114,6 +120,18 @@ export const install: LocaleShape<typeof en> = {
       'Mehrere installierte Mods passen zu diesem Namen. Kläre das zuerst im Reiter „Reparieren“.',
     alsoIn: 'Eine Mod mit diesem Namen gibt es auch in {{roots}}.',
     pathTooLong: 'Einige Pfade sind für das Spiel womöglich zu lang.',
+    items: {
+      title_one: '{{count}} Item-Datei (.tkmod) für den TKData Mod Loader',
+      title_other: '{{count}} Item-Dateien (.tkmod) für den TKData Mod Loader',
+      state: {
+        new: 'kommt in den Item-Ordner',
+        replaces: 'ersetzt die alte Version',
+        foreign: 'eine Datei mit diesem Namen liegt schon dort',
+        owned: 'gehört zu {{owner}}',
+        noFolder: 'wird nicht installiert: kein Item-Ordner',
+      },
+      replaceSwitch: 'Vorhandene Dateien ersetzen (sie kommen in den Papierkorb)',
+    },
   },
   fixes: {
     autoFix: 'Automatisch umbenennen',
@@ -159,6 +177,15 @@ export const install: LocaleShape<typeof en> = {
     replaces: 'Eine installierte Mod wird ersetzt. Die alte Version kommt in den Papierkorb.',
     noSpace: 'Der freie Speicher reicht womöglich nicht.',
     emptyDirs: 'Leere Ordner werden ignoriert: {{count}}',
+    itemFolderMissing:
+      'Das Spiel hat keinen Item-Ordner (Binary/Mods/tkmod), deshalb werden Item-Dateien nicht installiert. Installiere zuerst den TKData Mod Loader: {{count}}',
+    itemFileForeign:
+      'Item-Dateien mit diesen Namen liegen schon im Item-Ordner und stammen nicht von RemMods: {{count}}',
+    itemFileOwned:
+      'Item-Dateien mit diesen Namen gehören zu einer anderen installierten Mod: {{count}}',
+    itemFilesUnassigned:
+      'Item-Dateien außerhalb der Mod-Ordner werden nicht installiert, weil das Archiv mehrere Mods enthält: {{count}}',
+    itemFileDuplicate: 'Item-Dateien mit demselben Namen (Groß-/Kleinschreibung egal): {{count}}',
   },
   blockers: {
     blocked: 'Die Quelle hat Probleme, die die Installation verhindern.',
@@ -168,11 +195,14 @@ export const install: LocaleShape<typeof en> = {
     unresolvedClash: 'Wähle für jeden Groß-/Kleinschreibungs-Konflikt die Datei, die bleibt.',
     invalidNames: 'Schalte das automatische Umbenennen ein oder benenne die Mods selbst um.',
     noSpace: 'Es ist nicht genug freier Speicher vorhanden.',
+    itemsNotConfirmed: 'Entscheide, ob die Item-Dateien im Item-Ordner ersetzt werden.',
   },
   notices: {
     stale:
       'Auf dem Datenträger hat sich etwas geändert, deshalb wurde die Quelle neu gelesen. Prüfe die Liste und versuche es erneut.',
     busy: 'Eine andere Installation läuft. Versuche es erneut, wenn sie fertig ist.',
+    gameRunningItems:
+      'TEKKEN 8 läuft. Item-Dateien werden nur bei geschlossenem Spiel verschoben. Schließe das Spiel und klicke erneut auf Installieren.',
   },
   running: {
     title: 'TEKKEN 8 läuft',
@@ -197,6 +227,9 @@ export const install: LocaleShape<typeof en> = {
     replacedTrashed: 'Ersetzt. Die alte Version liegt im Papierkorb.',
     replacedKept:
       'Ersetzt. Die alte Version konnte nicht in den Papierkorb und bleibt unter Reparatur.',
+    authorFailed: 'Der Autor konnte nicht gespeichert werden. Trag ihn in den Details der Mod ein.',
+    items_one: '{{count}} Item-Datei im Item-Ordner',
+    items_other: '{{count}} Item-Dateien im Item-Ordner',
     files_one: '{{count}} Datei',
     files_other: '{{count}} Dateien',
     cancelled: 'Abgebrochen. Es wurde nichts installiert.',

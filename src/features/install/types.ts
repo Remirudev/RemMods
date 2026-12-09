@@ -6,6 +6,7 @@ import type {
   InstallOutcome,
   InstallProgress,
   IssueSeverity,
+  ItemFile,
   NameEncoding,
   NameOverride,
   RootKind,
@@ -16,6 +17,8 @@ export interface InstallChoices {
   selected: number[]
   // Candidates whose "replace the installed mod" switch is on.
   replace: number[]
+  // Candidates whose "replace the item files already there" switch is on.
+  replaceItems: number[]
   // Case clash id -> index of the path to keep; absent while unresolved.
   clashKeeps: Record<number, number>
   autoFix: boolean
@@ -29,6 +32,7 @@ export type StartBlocker =
   | 'unresolvedClash'
   | 'invalidNames'
   | 'noSpace'
+  | 'itemsNotConfirmed'
 
 export interface InspectOptions {
   encoding: NameEncoding
@@ -45,7 +49,10 @@ export type FlowStage =
   | 'cancelled'
   | 'failed'
 
-export type PreviewNotice = 'stale' | 'busy'
+export type PreviewNotice = 'stale' | 'busy' | 'gameRunningItems'
+
+// What each name box shows, by candidate id; an id without an entry shows the proposed name.
+export type TypedNames = Readonly<Record<number, string>>
 
 export interface InstallFlow {
   stage: FlowStage
@@ -57,9 +64,13 @@ export interface InstallFlow {
   error: unknown
   reinspecting: boolean
   progress: InstallProgress | null
+  typedNames: TypedNames
+  // Saved in each installed mod's modinfo.json; blank = none.
+  author: string
   setRoot: (root: RootKind) => void
   setEncoding: (encoding: NameEncoding) => void
   setName: (id: number, name: string) => void
+  setAuthor: (author: string) => void
   setChoices: (choices: InstallChoices) => void
   start: (applyWhileRunning?: boolean) => void
   cancel: () => void
@@ -93,21 +104,38 @@ export interface InstallPreviewProps {
 export interface CandidateListProps {
   inspection: Inspection
   choices: InstallChoices
+  typedNames: TypedNames
   onChoices: (choices: InstallChoices) => void
   onName: (id: number, name: string) => void
 }
 
 export interface CandidateRowProps {
   candidate: InstallCandidate
+  // The name box's text: as typed, else the proposed name.
+  value: string
   // The candidate's target folder, shown when the archive installs into several.
   root: RootKind | null
   inVariantGroup: boolean
   chosen: boolean
   replace: boolean
+  replaceItems: boolean
   autoFix: boolean
   onToggle: () => void
   onReplace: (replace: boolean) => void
+  onReplaceItems: (replace: boolean) => void
   onName: (name: string) => void
+}
+
+export interface ItemFileListProps {
+  items: readonly ItemFile[]
+  chosen: boolean
+  replace: boolean
+  onReplace: (replace: boolean) => void
+}
+
+export interface AuthorFieldProps {
+  value: string
+  onChange: (author: string) => void
 }
 
 export interface RootSelectProps {

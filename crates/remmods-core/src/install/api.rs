@@ -5,11 +5,13 @@ use std::path::{Path, PathBuf};
 
 use super::error::InstallError;
 use super::inspect::{InspectInput, inspect};
+use super::items::ItemContext;
 use super::model::{InspectOptions, Inspection, InstallSource, SourceKind, SourceReject};
 use super::service::{InstallHooks, StoredInspection};
 use super::source::{classify_source, source_names};
 use crate::archive::{self, ArchiveError, ArchiveReader, Limits};
 use crate::mods::{ModRef, ModsError, ScanContent};
+use crate::safe_fs::Scope;
 use crate::{Core, CoreError, platform};
 
 impl Core {
@@ -52,6 +54,8 @@ impl Core {
         let listing = reader.listing();
         let entries = archive::normalize(listing, options.encoding, &limits);
         let (source_name, source_stem) = source_names(&path, folder);
+        let meta = self.mods.meta().load();
+        let items = ItemContext::read(Scope::item_dir_for(&input.paks), &meta.meta, content);
         let stored = inspect(&InspectInput {
             source: &path,
             folder,
@@ -64,6 +68,7 @@ impl Core {
             content,
             scan_input: &input,
             available_override: self.install.hooks().available_space,
+            items: &items,
         });
         let inspection = stored.inspection.clone();
         self.install.store(stored);

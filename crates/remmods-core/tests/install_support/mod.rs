@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use remmods_core::install::{
     CandidatePick, ClashPick, InspectOptions, Inspection, InstallError, InstallOutcome,
-    InstallSource, IssueCode, IssueSeverity, StartRequest,
+    InstallSource, IssueCode, IssueSeverity, ItemFileState, StartRequest,
 };
 use remmods_core::{CoreError, platform};
 
@@ -125,6 +125,10 @@ pub fn default_request(inspection: &Inspection) -> StartRequest {
             .map(|candidate| CandidatePick {
                 id: candidate.id,
                 replace: candidate.existing.is_some(),
+                replace_items: candidate
+                    .item_files
+                    .iter()
+                    .any(|item| item.state == ItemFileState::Foreign),
             })
             .collect(),
         clashes: inspection
@@ -137,6 +141,7 @@ pub fn default_request(inspection: &Inspection) -> StartRequest {
             .collect(),
         auto_fix: true,
         apply_while_running: false,
+        author: String::new(),
     }
 }
 
@@ -194,4 +199,58 @@ pub fn candidate<'a>(
 
 pub fn row_state(fx: &ToggleFixture, key: &str) -> remmods_core::mods::ModState {
     fx.row(key).state
+}
+
+/// CombatKnit as the owner's archive ships it, cut to two item files.
+pub const KNIT: &[(&str, &[u8])] = &[
+    ("CombatKnit_P.pak", b"pak"),
+    ("CombatKnit_P.ucas", b"ucas"),
+    ("CombatKnit_P.utoc", b"utoc"),
+    ("tkmod/(Finemod)CombatKnit.tkmod", b"knit"),
+    ("tkmod/(Finemod)CombatKnitACC1.tkmod", b"acc1"),
+];
+
+pub const KNIT_ITEMS: [&str; 2] = ["(Finemod)CombatKnit.tkmod", "(Finemod)CombatKnitACC1.tkmod"];
+
+pub const KNIT_KEY: &str = "Standard:CombatKnit_finemod";
+
+/// The TKData Mod Loader's item folder of the fixture's game (PLAN §15).
+pub fn item_dir(fixture: &InstallFixture) -> PathBuf {
+    let content = fixture.fx.paks.parent().expect("Content folder");
+    crate::support::join_rel(content, "Binary/Mods/tkmod")
+}
+
+/// The item folder created (empty) on an existing fixture.
+pub fn add_loader(fixture: InstallFixture) -> InstallFixture {
+    let content = fixture.fx.paks.parent().expect("Content folder");
+    crate::support::write_tree(content, &[("Binary/Mods/tkmod/", b"")]);
+    fixture
+}
+
+/// A game whose item folder exists, with `entries` below Paks and a TempDir trash.
+pub fn fixture_with_loader(entries: &[(&str, &[u8])]) -> InstallFixture {
+    add_loader(fixture(entries))
+}
+
+pub fn item_names(fixture: &InstallFixture) -> Vec<String> {
+    crate::support::names_in(&item_dir(fixture))
+}
+
+/// The `tkmods` of `key` in `mod-meta.json`.
+pub fn recorded_items(fixture: &InstallFixture, key: &str) -> Vec<String> {
+    fixture.meta()["mods"][key]["tkmods"]
+        .as_array()
+        .map(|names| {
+            names
+                .iter()
+                .map(|name| name.as_str().expect("name").to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Installs `KNIT` as `CombatKnit_finemod`.
+pub fn install_knit(fixture: &InstallFixture) {
+    let inspection = fixture.inspect(&fixture.zip("CombatKnit_finemod.zip", KNIT));
+    fixture.start(&inspection).expect("install");
 }

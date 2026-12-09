@@ -84,10 +84,11 @@ describe('InstallModal', () => {
     expect(startRequests(ipc)).toEqual([
       {
         inspection: `insp-${'a'.repeat(32)}`,
-        picks: [{ id: 0, replace: false }],
+        picks: [{ id: 0, replace: false, replaceItems: false }],
         clashes: [],
         autoFix: true,
         applyWhileRunning: false,
+        author: '',
       },
     ])
   })
@@ -100,6 +101,16 @@ describe('InstallModal', () => {
     renderModal({ install_start: () => outcome })
     await clickInstall(user)
     expect(await screen.findByText(/kept in Repair/)).toBeVisible()
+  })
+
+  it('says when the author could not be saved', async () => {
+    const user = userEvent.setup()
+    const outcome = makeOutcome(['Cool'])
+    const [mod] = outcome.installed
+    if (mod) mod.author = 'failed'
+    renderModal({ install_start: () => outcome })
+    await clickInstall(user)
+    expect(await screen.findByText(/The author could not be saved/)).toBeVisible()
   })
 
   it('cancels through install_cancel and is disabled while committing', async () => {
@@ -171,6 +182,20 @@ describe('InstallModal', () => {
     await clickInstall(user)
     await user.click(await screen.findByRole('button', { name: 'Back' }))
     expect(await screen.findByTestId('install-preview')).toBeVisible()
+  })
+
+  it('keeps the preview without an install-anyway offer when item files would move', async () => {
+    const user = userEvent.setup()
+    const { ipc } = renderModal({
+      install_start: () => {
+        throw { kind: 'gameRunningItems' }
+      },
+    })
+    await clickInstall(user)
+    expect(await screen.findByText(/Item files only move while the game is closed/)).toBeVisible()
+    expect(screen.queryByText('Install for next launch?')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Install' })).toBeEnabled()
+    expect(startRequests(ipc)).toHaveLength(1)
   })
 
   it('shows the folder hint for a split archive', async () => {

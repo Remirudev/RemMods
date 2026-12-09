@@ -301,6 +301,10 @@ fn batch(cause: FsError, stuck: usize) -> FsError {
 fn p2_kinds_round_trip() {
     let cases = [
         (AppError::GameRunning, json!({ "kind": "gameRunning" })),
+        (
+            AppError::GameRunningItems,
+            json!({ "kind": "gameRunningItems" }),
+        ),
         (AppError::TargetExists, json!({ "kind": "targetExists" })),
         (AppError::OutOfScope, json!({ "kind": "outOfScope" })),
         (
@@ -437,6 +441,7 @@ fn toggle_errors_map_to_their_kinds() {
             },
         ),
         (ModsError::GameRunning, AppError::GameRunning),
+        (ModsError::GameRunningItems, AppError::GameRunningItems),
         (
             ModsError::NotAFixture,
             AppError::InvalidInput {

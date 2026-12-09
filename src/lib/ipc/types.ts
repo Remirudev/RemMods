@@ -74,6 +74,8 @@ export type {
   InstallProgress,
   InstallSourceRef,
   IssueSeverity,
+  ItemFile,
+  ItemFileState,
   ItemNameSource,
   KeptReason,
   LastApplied,

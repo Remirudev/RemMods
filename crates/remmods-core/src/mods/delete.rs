@@ -7,6 +7,7 @@ use std::time::Instant;
 use super::delete_token::DeleteTokens;
 use super::details::resolve_ref;
 use super::error::ModsError;
+use super::item_files::{OwnedItem, bring_home_ops};
 use super::manage_target::{
     ManageAction, ManageBlock, Managed, ModTarget, plain_path, resolve_managed,
 };
@@ -93,12 +94,14 @@ impl Core {
     ) -> Result<Option<String>, CoreError> {
         let managed = resolve_managed(content, &request.target)?;
         managed.check(ManageAction::Delete)?;
+        let meta = self.mods.meta().load();
+        let out = self.items_to_bring_home(guard, &meta.meta, &managed, input)?;
         let retry = self.running_retry(request.apply_while_running)?;
         let fault = match managed {
             Managed::Row(_) => self.take_batch_fault(),
             _ => None,
         };
-        let leftover = self.delete_row(guard, input, &managed, retry, fault)?;
+        let leftover = self.delete_row(guard, input, &managed, (retry, fault), &out.items)?;
         if let Managed::Row(row) = managed {
             self.forget_meta(guard, content, row);
         }
@@ -106,16 +109,16 @@ impl Core {
     }
 
     /// One checked entry (P3 §5.4 steps 3–5): a row is set aside in its own journaled batch
-    /// (all or none), then removed; a leftover is removed directly. Once a row's set-aside went
-    /// through, the mod is hidden and inert, so a failed removal is logged and reported as the
-    /// leftover, never as an error.
+    /// (all or none, its item files `out` brought home into it), then removed; a leftover is
+    /// removed directly. Once a row's set-aside went through, the mod is hidden and inert, so a
+    /// failed removal is logged and reported as the leftover, never as an error.
     pub(crate) fn delete_row(
         &self,
         guard: &WriteGuard<'_>,
         input: &ScanInput,
         managed: &Managed<'_>,
-        retry: RetryMode,
-        fault: Option<FaultPlan>,
+        (retry, fault): (RetryMode, Option<FaultPlan>),
+        out: &[OwnedItem],
     ) -> Result<Option<String>, CoreError> {
         let options = BatchOptions {
             label: SET_ASIDE_LABEL,
@@ -126,7 +129,10 @@ impl Core {
             Managed::Row(row) => {
                 let files = list_toggle_files(row, input)?;
                 let suffix = uuid::Uuid::new_v4().simple().to_string();
-                let (ops, aside) = plan_set_aside(row, &files, &suffix)?;
+                let (mut ops, aside) = plan_set_aside(row, &files, &suffix)?;
+                if let Some(dir) = guard.scope().item_dir() {
+                    ops.extend(bring_home_ops(out, dir, &aside));
+                }
                 guard.rename_batch(&ops, &options)?;
                 return Ok(match guard.remove_aside(&aside) {
                     Ok(()) => None,

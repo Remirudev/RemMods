@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { ItemFile } from '../../lib/ipc/types'
 import { makeCandidate, makeInspection, makeIssue } from '../../test/install-fixtures'
 import {
   buildStartRequest,
@@ -10,9 +11,11 @@ import {
   pickVariant,
   setAutoFix,
   setReplace,
+  setReplaceItems,
   startBlockers,
   toggleCandidate,
   withName,
+  withTypedNames,
 } from './install-model'
 
 const EXISTING = {
@@ -22,6 +25,11 @@ const EXISTING = {
   relation: 'sameName' as const,
   ambiguous: false,
 }
+
+const KNIT_ITEMS: ItemFile[] = [
+  { name: '(Finemod)CombatKnit.tkmod', state: 'foreign', owner: null },
+  { name: '(Finemod)CombatKnitACC1.tkmod', state: 'new', owner: null },
+]
 
 const VARIANTS = makeInspection(
   [
@@ -37,6 +45,7 @@ describe('initialChoices', () => {
     expect(initialChoices(VARIANTS)).toEqual({
       selected: [0, 2],
       replace: [],
+      replaceItems: [],
       clashKeeps: {},
       autoFix: true,
     })
@@ -44,11 +53,12 @@ describe('initialChoices', () => {
 })
 
 describe('choosing', () => {
-  it('toggles a separate mod and forgets its replace switch', () => {
-    const start = setReplace(initialChoices(VARIANTS), 2, true)
+  it('toggles a separate mod and forgets its replace switches', () => {
+    const start = setReplaceItems(setReplace(initialChoices(VARIANTS), 2, true), 2, true)
     const off = toggleCandidate(start, 2)
     expect(off.selected).toEqual([0])
     expect(off.replace).toEqual([])
+    expect(off.replaceItems).toEqual([])
     expect(toggleCandidate(off, 2).selected).toEqual([0, 2])
   })
 
@@ -123,6 +133,23 @@ describe('startBlockers', () => {
     })
     expect(startBlockers(full, initialChoices(full))).toEqual(['noSpace'])
   })
+
+  it('wants the item-file switch when a same-name file RemMods did not install is there', () => {
+    const knit = makeInspection([makeCandidate(0, 'CombatKnit', { itemFiles: KNIT_ITEMS })])
+    const start = initialChoices(knit)
+    expect(startBlockers(knit, start)).toEqual(['itemsNotConfirmed'])
+    expect(startBlockers(knit, setReplaceItems(start, 0, true))).toEqual([])
+    expect(startBlockers(knit, toggleCandidate(start, 0))).toEqual(['noSelection'])
+  })
+
+  it('needs no item-file switch for new item files', () => {
+    const fresh = makeInspection([
+      makeCandidate(0, 'CombatKnit', {
+        itemFiles: [{ name: 'a.tkmod', state: 'new', owner: null }],
+      }),
+    ])
+    expect(startBlockers(fresh, initialChoices(fresh))).toEqual([])
+  })
 })
 
 describe('buildStartRequest', () => {
@@ -132,29 +159,44 @@ describe('buildStartRequest', () => {
       { clashes: [{ id: 4, paths: ['A.pak', 'a.pak'] }] },
     )
     const choices = keepClashPath(setReplace(initialChoices(inspection), 0, true), 4, 1)
-    expect(buildStartRequest(inspection, setAutoFix(choices, false))).toEqual({
+    expect(buildStartRequest(inspection, setAutoFix(choices, false), ' Finemod ')).toEqual({
       inspection: inspection.id,
       picks: [
-        { id: 0, replace: true },
-        { id: 1, replace: false },
+        { id: 0, replace: true, replaceItems: false },
+        { id: 1, replace: false, replaceItems: false },
       ],
       clashes: [{ id: 4, keep: 1 }],
       autoFix: false,
       applyWhileRunning: false,
+      author: 'Finemod',
     })
   })
 
   it('never marks a mod without an installed match as a replace', () => {
     const inspection = makeInspection([makeCandidate(0, 'Cool')])
     const choices = setReplace(initialChoices(inspection), 0, true)
-    expect(buildStartRequest(inspection, choices).picks).toEqual([{ id: 0, replace: false }])
+    expect(buildStartRequest(inspection, choices, '').picks).toEqual([
+      { id: 0, replace: false, replaceItems: false },
+    ])
+  })
+
+  it('replaces item files only where the switch is on and a foreign file is there', () => {
+    const inspection = makeInspection([
+      makeCandidate(0, 'CombatKnit', { itemFiles: KNIT_ITEMS }),
+      makeCandidate(1, 'Other'),
+    ])
+    const choices = setReplaceItems(setReplaceItems(initialChoices(inspection), 0, true), 1, true)
+    expect(buildStartRequest(inspection, choices, '').picks).toEqual([
+      { id: 0, replace: false, replaceItems: true },
+      { id: 1, replace: false, replaceItems: false },
+    ])
   })
 
   it('carries applyWhileRunning for the retry', () => {
     const inspection = makeInspection([makeCandidate(0, 'Cool')])
-    expect(buildStartRequest(inspection, initialChoices(inspection), true).applyWhileRunning).toBe(
-      true,
-    )
+    expect(
+      buildStartRequest(inspection, initialChoices(inspection), '', true).applyWhileRunning,
+    ).toBe(true)
   })
 })
 
@@ -170,9 +212,18 @@ describe('carryChoices and withName', () => {
     expect(carryChoices(decided, renamed)).toEqual({
       selected: [0],
       replace: [],
+      replaceItems: [],
       clashKeeps: { 0: 1 },
       autoFix: true,
     })
+  })
+
+  it('keeps the item-file switch while the same-name file is still there', () => {
+    const knit = makeInspection([makeCandidate(0, 'CombatKnit', { itemFiles: KNIT_ITEMS })])
+    const decided = setReplaceItems(initialChoices(knit), 0, true)
+    expect(carryChoices(decided, knit).replaceItems).toEqual([0])
+    const cleared = makeInspection([makeCandidate(0, 'CombatKnit')])
+    expect(carryChoices(decided, cleared).replaceItems).toEqual([])
   })
 
   it('adds, replaces and clears name overrides', () => {
@@ -181,6 +232,12 @@ describe('carryChoices and withName', () => {
     expect(one.names).toEqual([{ id: 2, name: 'New' }])
     expect(withName(one, 2, 'Newer').names).toEqual([{ id: 2, name: 'Newer' }])
     expect(withName(one, 2, '').names).toEqual([])
+  })
+
+  it('asks for every typed name, and for the proposal again where a box was emptied', () => {
+    const base = { encoding: 'auto' as const, root: null, names: [{ id: 1, name: 'Old' }] }
+    expect(withTypedNames(base, { 0: 'Knit', 1: '' }).names).toEqual([{ id: 0, name: 'Knit' }])
+    expect(withTypedNames(base, {}).names).toEqual([{ id: 1, name: 'Old' }])
   })
 })
 

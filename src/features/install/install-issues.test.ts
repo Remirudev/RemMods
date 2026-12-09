@@ -25,7 +25,7 @@ describe('groupIssues', () => {
 
 describe('issueTextKey', () => {
   it('has an English text for every code', () => {
-    expect(ALL_ISSUE_CODES).toHaveLength(26)
+    expect(ALL_ISSUE_CODES).toHaveLength(31)
     for (const code of ALL_ISSUE_CODES) {
       const text = enResources.install.issues[issueTextKey(code)]
       expect(text, code).toEqual(expect.any(String))

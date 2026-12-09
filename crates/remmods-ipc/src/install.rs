@@ -117,6 +117,11 @@ pub enum InstallIssueCode {
     Replaces,
     NoSpace,
     EmptyDirs,
+    ItemFolderMissing,
+    ItemFileForeign,
+    ItemFileOwned,
+    ItemFilesUnassigned,
+    ItemFileDuplicate,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, specta::Type)]
@@ -146,6 +151,27 @@ pub struct ExistingMatch {
     pub ambiguous: bool,
 }
 
+/// What one of a candidate's item files meets in the loader's item folder (PLAN §15).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ItemFileState {
+    New,
+    Replaces,
+    Foreign,
+    Owned,
+    NoFolder,
+}
+
+/// One of the loader's item files (`.tkmod`) a candidate ships; `owner` is the owning mod's key
+/// when `owned`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemFile {
+    pub name: String,
+    pub state: ItemFileState,
+    pub owner: Option<String>,
+}
+
 /// One folder the source would install, into `root`. `nameIssue` is the name-rule code (e.g.
 /// `reserved_device_name`).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
@@ -167,6 +193,7 @@ pub struct InstallCandidate {
     pub existing: Option<ExistingMatch>,
     pub also_in: Vec<RootKind>,
     pub path_too_long: bool,
+    pub item_files: Vec<ItemFile>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, specta::Type)]
@@ -230,6 +257,8 @@ pub struct Inspection {
 pub struct CandidatePick {
     pub id: u32,
     pub replace: bool,
+    /// Same-name item files RemMods did not install go to the Trash.
+    pub replace_items: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, specta::Type)]
@@ -247,6 +276,8 @@ pub struct StartRequest {
     pub clashes: Vec<ClashPick>,
     pub auto_fix: bool,
     pub apply_while_running: bool,
+    /// Written into each installed mod's `modinfo.json`; blank = none.
+    pub author: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, specta::Type)]
@@ -285,6 +316,14 @@ pub enum ReplacedOld {
     KeptInRepair { reason: KeptReason },
 }
 
+/// The author asked for at install time, per installed mod.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum AuthorOutcome {
+    Saved,
+    Failed,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct InstalledMod {
@@ -293,6 +332,10 @@ pub struct InstalledMod {
     pub rel: String,
     pub files: u32,
     pub replaced: Option<ReplacedOld>,
+    /// Null when no author was given.
+    pub author: Option<AuthorOutcome>,
+    /// Item files put into the loader's item folder.
+    pub items: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, specta::Type)]
@@ -339,4 +382,5 @@ pub enum InstallBlock {
     ReplaceMismatch,
     Ambiguous,
     TargetChanged,
+    ItemsNotConfirmed,
 }

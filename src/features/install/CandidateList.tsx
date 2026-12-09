@@ -2,7 +2,13 @@ import { Radio, Stack, Text } from '@mantine/core'
 import { useTranslation } from 'react-i18next'
 import type { InstallCandidate, VariantGroup } from '../../lib/ipc/types'
 import { CandidateRow } from './CandidateRow'
-import { hasSeveralRoots, pickVariant, setReplace, toggleCandidate } from './install-model'
+import {
+  hasSeveralRoots,
+  pickVariant,
+  setReplace,
+  setReplaceItems,
+  toggleCandidate,
+} from './install-model'
 import type { CandidateListProps } from './types'
 
 type Section =
@@ -30,7 +36,13 @@ function sectionsOf(
   return sections
 }
 
-export function CandidateList({ inspection, choices, onChoices, onName }: CandidateListProps) {
+export function CandidateList({
+  inspection,
+  choices,
+  typedNames,
+  onChoices,
+  onName,
+}: CandidateListProps) {
   const { t } = useTranslation('install')
   const showRoots = hasSeveralRoots(inspection)
 
@@ -38,13 +50,16 @@ export function CandidateList({ inspection, choices, onChoices, onName }: Candid
     <CandidateRow
       key={candidate.id}
       candidate={candidate}
+      value={typedNames[candidate.id] ?? candidate.name}
       root={showRoots ? candidate.root : null}
       inVariantGroup={inVariantGroup}
       chosen={choices.selected.includes(candidate.id)}
       replace={choices.replace.includes(candidate.id)}
+      replaceItems={choices.replaceItems.includes(candidate.id)}
       autoFix={choices.autoFix}
       onToggle={() => onChoices(toggleCandidate(choices, candidate.id))}
       onReplace={(replace) => onChoices(setReplace(choices, candidate.id, replace))}
+      onReplaceItems={(replace) => onChoices(setReplaceItems(choices, candidate.id, replace))}
       onName={(name) => onName(candidate.id, name)}
     />
   )

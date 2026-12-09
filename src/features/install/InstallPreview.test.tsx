@@ -1,8 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Inspection, InspectRequest, StartRequest } from '../../lib/ipc/types'
+import type { Inspection, InspectRequest, ModRow, StartRequest } from '../../lib/ipc/types'
+import { queryKeys } from '../../shared/query-keys'
 import type { QueuedSource } from '../../shared/types'
+import { makeModRow, makeSnapshot, TEST_INFO } from '../../test/fixtures'
 import { makeCandidate, makeInspection, makeIssue, makeOutcome } from '../../test/install-fixtures'
 import { installIpcMock } from '../../test/ipc-mock'
 import { renderWithProviders } from '../../test/render'
@@ -18,18 +20,20 @@ const EXISTING = {
   ambiguous: false,
 }
 
-type Answer = (request: InspectRequest) => Inspection
+type Answer = (request: InspectRequest) => Inspection | Promise<Inspection>
 
-function renderPreview(answer: Answer) {
+// `rows` are the installed mods in the cached list, read once the preview shows.
+function renderPreview(answer: Answer, rows: ModRow[] = []) {
   const ipc = installIpcMock(undefined, {
     handlers: {
       install_inspect: (payload) => answer((payload as { request: InspectRequest }).request),
       install_start: () => makeOutcome(['STG']),
     },
   })
-  renderWithProviders(
+  const { queryClient } = renderWithProviders(
     <InstallModal source={SOURCE} remaining={0} onClose={vi.fn()} onStop={vi.fn()} />,
   )
+  queryClient.setQueryData(queryKeys.mods, makeSnapshot(rows))
   return ipc
 }
 
@@ -37,6 +41,26 @@ function requests(ipc: ReturnType<typeof installIpcMock>): InspectRequest[] {
   return ipc
     .callsOf('install_inspect')
     .map((call) => (call.payload as { request: InspectRequest }).request)
+}
+
+function startRequests(ipc: ReturnType<typeof installIpcMock>): StartRequest[] {
+  return ipc
+    .callsOf('install_start')
+    .map((call) => (call.payload as { request: StartRequest }).request)
+}
+
+function byAuthor(name: string, author: string): ModRow {
+  return makeModRow(name, {
+    info: { ...TEST_INFO, author, defaulted: { ...TEST_INFO.defaulted, author: false } },
+  })
+}
+
+// One inspection per name, so a start shows which one it used.
+function inspectionNamed(name: string, overrides: Partial<Inspection> = {}): Inspection {
+  return makeInspection([makeCandidate(0, name)], {
+    id: `insp-${name.toLowerCase().padEnd(32, '0')}`,
+    ...overrides,
+  })
 }
 
 const installButton = () => screen.getByRole('button', { name: 'Install' })
@@ -103,6 +127,92 @@ describe('InstallPreview', () => {
     )
   })
 
+  it('asks who made the mod, suggests the authors already installed and installs with it', async () => {
+    const user = userEvent.setup()
+    const ipc = renderPreview(
+      () => makeInspection([makeCandidate(0, 'Cool')]),
+      [byAuthor('Knit', 'Finemod'), byAuthor('Zhuyuan', 'PRD'), makeModRow('Plain')],
+    )
+    const author = await screen.findByRole('combobox', { name: 'Author' })
+    expect(author).toHaveValue('')
+    await user.click(author)
+    expect(await screen.findByRole('option', { name: 'Finemod' })).toBeVisible()
+    expect(screen.queryByRole('option', { name: 'Unknown' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: 'PRD' }))
+    expect(author).toHaveValue('PRD')
+    await user.click(installButton())
+    await waitFor(() => expect(startRequests(ipc)).toHaveLength(1))
+    expect(startRequests(ipc)[0]?.author).toBe('PRD')
+  })
+
+  it('keeps the author when the folder changes', async () => {
+    const user = userEvent.setup()
+    const ipc = renderPreview((request) =>
+      makeInspection([makeCandidate(0, 'Cool')], {
+        root: request.root ?? 'standard',
+        rootReason: request.root ? 'chosen' : 'default',
+      }),
+    )
+    await user.type(await screen.findByRole('combobox', { name: 'Author' }), 'Finemod')
+    await user.click(screen.getByRole('combobox', { name: 'Install into' }))
+    await user.click(await screen.findByRole('option', { name: 'LogicMods' }))
+    expect(await screen.findByText('You chose this folder.')).toBeVisible()
+    expect(screen.getByRole('combobox', { name: 'Author' })).toHaveValue('Finemod')
+    await user.click(installButton())
+    await waitFor(() => expect(startRequests(ipc)).toHaveLength(1))
+    expect(startRequests(ipc)[0]?.author).toBe('Finemod')
+  })
+
+  it('labels the name box and reads a name typed right before Install first', async () => {
+    const ipc = renderPreview((request) => inspectionNamed(request.names[0]?.name ?? 'Mods'))
+    const box = await screen.findByRole('textbox', { name: 'Folder name of Mods' })
+    expect(screen.getByText('Name')).toBeVisible()
+    fireEvent.change(box, { target: { value: 'CombatKnit' } })
+    fireEvent.click(installButton())
+    await waitFor(() => expect(startRequests(ipc)).toHaveLength(1))
+    expect(requests(ipc).at(-1)?.names).toEqual([{ id: 0, name: 'CombatKnit' }])
+    expect(startRequests(ipc)[0]?.inspection).toBe(inspectionNamed('CombatKnit').id)
+  })
+
+  it('waits for the next read when a name is typed while Install reads the last one', async () => {
+    const held: Array<() => void> = []
+    const ipc = renderPreview((request) => {
+      const result = inspectionNamed(request.names[0]?.name ?? 'Mods')
+      if (request.names[0]?.name !== 'Knit') return result
+      return new Promise((resolve) => held.push(() => resolve(result)))
+    })
+    const box = await screen.findByRole('textbox', { name: 'Folder name of Mods' })
+    fireEvent.change(box, { target: { value: 'Knit' } })
+    fireEvent.click(installButton())
+    await waitFor(() => expect(held).toHaveLength(1))
+    fireEvent.change(box, { target: { value: 'CombatKnit' } })
+    held[0]?.()
+    await waitFor(() =>
+      expect(requests(ipc).at(-1)?.names).toEqual([{ id: 0, name: 'CombatKnit' }]),
+    )
+    await waitFor(() => expect(installButton()).toBeEnabled())
+    expect(startRequests(ipc)).toHaveLength(0)
+    expect(box).toHaveValue('CombatKnit')
+    fireEvent.click(installButton())
+    await waitFor(() => expect(startRequests(ipc)).toHaveLength(1))
+    expect(startRequests(ipc)[0]?.inspection).toBe(inspectionNamed('CombatKnit').id)
+  })
+
+  it('stays in the preview when the name typed right before Install needs a decision', async () => {
+    const ipc = renderPreview((request) => {
+      const name = request.names[0]?.name ?? 'Mods'
+      return inspectionNamed(name, {
+        candidates: [makeCandidate(0, name, name === 'Cool' ? { existing: EXISTING } : {})],
+      })
+    })
+    const box = await screen.findByRole('textbox', { name: 'Folder name of Mods' })
+    fireEvent.change(box, { target: { value: 'Cool' } })
+    fireEvent.click(installButton())
+    expect(await screen.findByText('Confirm which installed mods to replace.')).toBeVisible()
+    expect(box).toHaveValue('Cool')
+    expect(startRequests(ipc)).toHaveLength(0)
+  })
+
   it('offers variants as radios with the first selected', async () => {
     const user = userEvent.setup()
     renderPreview(() =>
@@ -131,6 +241,58 @@ describe('InstallPreview', () => {
     expect(screen.getByText('Confirm which installed mods to replace.')).toBeVisible()
     await user.click(replace)
     expect(installButton()).toBeEnabled()
+  })
+
+  it('lists the item files and asks before replacing one RemMods did not install', async () => {
+    const user = userEvent.setup()
+    const ipc = renderPreview(() =>
+      makeInspection([
+        makeCandidate(0, 'CombatKnit_finemod', {
+          itemFiles: [
+            { name: '(Finemod)CombatKnit.tkmod', state: 'foreign', owner: null },
+            { name: '(Finemod)CombatKnitACC1.tkmod', state: 'new', owner: null },
+          ],
+        }),
+      ]),
+    )
+    const items = await screen.findByTestId('item-files')
+    expect(within(items).getByText(/2 item files \(\.tkmod\)/)).toBeVisible()
+    expect(within(items).getByText('(Finemod)CombatKnit.tkmod')).toBeVisible()
+    expect(within(items).getByText(/a file with this name is already there/)).toBeVisible()
+    expect(within(items).getByText(/goes into the item folder/)).toBeVisible()
+    expect(installButton()).toBeDisabled()
+    expect(
+      screen.getByText('Decide whether to replace the item files already in the item folder.'),
+    ).toBeVisible()
+
+    await user.click(within(items).getByRole('switch', { name: /Replace the files already there/ }))
+    await user.click(installButton())
+
+    await waitFor(() => expect(startRequests(ipc)).toHaveLength(1))
+    expect(startRequests(ipc)[0]?.picks).toEqual([{ id: 0, replace: false, replaceItems: true }])
+  })
+
+  it('names the mod that owns an item file', async () => {
+    renderPreview(() =>
+      makeInspection(
+        [
+          makeCandidate(0, 'Other', {
+            itemFiles: [
+              {
+                name: '(Finemod)CombatKnit.tkmod',
+                state: 'owned',
+                owner: 'Standard:CombatKnit_finemod',
+              },
+            ],
+          }),
+        ],
+        { blocked: true, issues: [makeIssue('itemFileOwned', 'block')] },
+      ),
+    )
+    const items = await screen.findByTestId('item-files')
+    expect(within(items).getByText(/belongs to CombatKnit_finemod/)).toBeVisible()
+    expect(within(items).queryByRole('switch')).not.toBeInTheDocument()
+    expect(installButton()).toBeDisabled()
   })
 
   it('points an ambiguous match to Repair and stays blocked', async () => {
@@ -224,12 +386,10 @@ describe('InstallPreview', () => {
     expect(screen.getByText('Files outside the mod folders are skipped: 5')).toBeVisible()
     await user.click(installButton())
     await waitFor(() => expect(ipc.callsOf('install_start')).toHaveLength(1))
-    const [request] = ipc
-      .callsOf('install_start')
-      .map((call) => (call.payload as { request: StartRequest }).request)
+    const [request] = startRequests(ipc)
     expect(request?.picks).toEqual([
-      { id: 0, replace: false },
-      { id: 1, replace: false },
+      { id: 0, replace: false, replaceItems: false },
+      { id: 1, replace: false, replaceItems: false },
     ])
   })
 

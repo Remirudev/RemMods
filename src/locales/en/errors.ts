@@ -51,6 +51,8 @@ export const errors = {
     launchFailed:
       'RemMods could not hand steam://rungameid/1778820 to Steam. Start the game from Steam; the log has the details.',
     gameRunning: 'TEKKEN 8 is running.',
+    gameRunningItems:
+      'TEKKEN 8 is running. Item files (.tkmod) only move while the game is closed. Close the game and try again.',
     targetExists: 'A file with the new name already exists. Nothing was changed.',
     outOfScope: 'RemMods only changes files inside the mod folders.',
     batchFailed: 'A file could not be renamed ({{reason}}). All changes were undone.',
@@ -121,6 +123,7 @@ export const errors = {
     replaceMismatch: 'The replace choice does not match the installed mods.',
     ambiguous: 'Several installed mods match the name. Resolve that in Repair first.',
     targetChanged: 'The mod folders changed while the install was prepared.',
+    itemsNotConfirmed: 'Replacing the item files already in the item folder was not confirmed.',
   },
   skins: {
     skinsUnavailable: 'The game’s skin saves were not found.',
